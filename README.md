@@ -1,36 +1,77 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Marca-Texto (Next.js)
 
-## Getting Started
+Migração do Marca-Texto (controle de estudos para concursos) da versão em
+HTML/CSS/JS puro (pasta acima, `../index.html`) para Next.js com App Router,
+React e TypeScript.
 
-First, run the development server:
+## Como rodar
 
 ```bash
+npm install
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Abra http://localhost:3000.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## Compatibilidade com os dados antigos
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+Os dados continuam no `localStorage`, com as mesmas chaves (`mt_root_v1` e
+`mt_data_<perfil>`) e o mesmo formato. Backups JSON exportados pela versão
+original podem ser importados aqui. Como o `localStorage` é separado por
+endereço, os dados só aparecem se o app rodar no mesmo domínio da versão antiga
+(ou importando um backup).
 
-## Learn More
+## Estrutura
 
-To learn more about Next.js, take a look at the following resources:
+```
+app/                      uma rota por tela (/painel, /edital, /cronograma...)
+  layout.tsx              fontes, metadados e a casca <AppShell>
+  manifest.ts             manifesto do app instalável
+  globals.css             estilos da versão original (sem mudanças além das fontes)
+lib/
+  types.ts                tipos dos dados salvos
+  utils.ts                datas, formatação e coleções
+  store.ts                camada de dados (porta direta do js/store.js)
+  useStore.ts             hook que re-renderiza quando o Store salva
+  toast.ts                avisos rápidos
+  nav.ts                  menu e lista de telas
+components/
+  AppShell.tsx            carrega os dados, tema, onboarding, menu, topo, popovers
+  Onboarding.tsx          primeiro perfil, primeiro plano, escolha de perfil
+  Dialogs.tsx             modais globais: plano, registrar estudo, perfil, PIN, confirmar
+  charts.tsx              barras, rosca, mapa de constância e tooltip
+  ui.tsx                  Modal, Popover, Toaster, Avatar, etc.
+  Icon.tsx                ícones
+  views/                  uma tela por arquivo
+```
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+## Status da migração
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+| Tela                  | Original                    | Status      |
+| --------------------- | --------------------------- | ----------- |
+| Onboarding            | js/views/onboarding.js      | migrada     |
+| Painel                | js/views/painel.js          | migrada     |
+| Cronômetro            | js/views/cronometro.js + js/timer.js | migrada (avisos de fim de fase; lembretes agendados pendentes) |
+| Plano e ciclo         | js/views/plano.js           | migrada     |
+| Edital verticalizado  | js/views/edital.js          | migrada     |
+| Revisões              | js/views/revisoes.js        | migrada     |
+| Cronograma            | js/views/cronograma.js      | migrada     |
+| Horários da semana    | js/views/horarios.js        | pendente    |
+| Histórico             | js/views/historico.js       | migrada     |
+| Estatísticas          | js/views/estatisticas.js    | pendente    |
+| Simulados             | js/views/simulados.js       | pendente    |
+| Redações              | js/views/redacoes.js + js/ai.js | pendente |
+| Competição            | js/views/competicao.js      | pendente    |
+| Configurações         | js/views/config.js          | pendente    |
+| Notificações e offline| js/notify.js, sw.js         | pendente    |
 
-## Deploy on Vercel
+Telas pendentes mostram um aviso (`components/views/EmMigracao.tsx`). Para migrar
+uma: crie `components/views/<Tela>.tsx` (client component que chama `useStore()`
+e retorna `null` enquanto `Store.loaded` for falso), troque o conteúdo de
+`app/<rota>/page.tsx` e marque `ready: true` em `lib/nav.ts`.
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+O estado do cronômetro usa a mesma chave da versão original (`mt_timer_v1`).
+Os avisos de fim de pomodoro e de temporizador já funcionam (som, aviso no app e
+notificação do sistema se permitida); os lembretes agendados de `js/notify.js`
+e o service worker ainda não.
+# MarcaTexto-Web
