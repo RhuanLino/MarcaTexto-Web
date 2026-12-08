@@ -38,9 +38,10 @@ export function Painel() {
 
   let heroLine: React.ReactNode;
   if (nextSub) heroLine = <>Próximo no ciclo: <span className="hl">{nextSub.name}</span></>;
+  else if (next) heroLine = <>Próximo no ciclo: <span className="hl">Revisão/Questões</span></>;
   else if (!subs.length) heroLine = 'Cadastre as disciplinas do edital para começar';
   else if (!cyc.items.length) heroLine = 'Monte seu ciclo de estudos';
-  else heroLine = 'Ciclo em dia. Bora para a próxima volta';
+  else heroLine = 'Bora estudar';
 
   // barras dos últimos 14 dias
   const byDay = Store.minutesByDate(all);
@@ -76,10 +77,12 @@ export function Painel() {
         <div className="hero-main">
           <p>{U.greeting()}, {firstName}. {plan.name}{plan.banca ? ', ' + plan.banca : ''}</p>
           <h2>{heroLine}</h2>
-          {nextSub && next && <p>Faltam {U.fmtMin(next.minutes - next.done)} de {U.fmtMin(next.minutes)} nesta etapa do ciclo.</p>}
+          {next && <p>Bloco {cyc.currentIndex + 1} de {cyc.blocks} do ciclo {cyc.loops + 1}, {U.fmtMin(next.minutes)}.</p>}
           <div className="hero-next">
             {subs.length ? <>
-              <button className="btn mark lg" onClick={() => dialogs.openStart({ subjectId: nextSub?.id, minutes: next ? next.minutes - next.done : undefined })}><Icon name="play" />Estudar agora</button>
+              {next
+                ? <Link className="btn mark lg" href="/estudar"><Icon name="play" />Estudar agora</Link>
+                : <button className="btn mark lg" onClick={() => dialogs.openStart()}><Icon name="play" />Estudar agora</button>}
               <button className="btn" onClick={() => dialogs.openSession()}><Icon name="plus" />Registrar estudo</button>
             </> : <Link className="btn mark lg" href="/edital">Montar edital</Link>}
             {subs.length > 0 && !cyc.items.length && <Link className="btn" href="/plano">Montar ciclo</Link>}
@@ -152,18 +155,18 @@ export function Painel() {
         <section className="panel span-4">
           <div className="panel-head"><h2>Ciclo de estudos</h2><span className="spacer" /><Link className="btn ghost sm" href="/plano">Editar</Link></div>
           {!cyc.items.length ? <>
-            <p className="muted">O ciclo distribui seu tempo entre as disciplinas sem depender de dia fixo.</p>
+            <p className="muted">O ciclo é uma fila de blocos intercalados, sem dia fixo: você sempre faz o próximo.</p>
             <Link className="btn sm" href="/plano">Montar ciclo</Link>
           </> : <>
-            <div className="row between small" style={{ marginBottom: 8 }}><span>Volta {cyc.loops + 1}</span><span className="num">{U.fmtMin(cyc.done)} de {U.fmtMin(cyc.total)}</span></div>
-            <div className="bar" style={{ marginBottom: 12 }}><i style={{ width: U.pct(cyc.done, cyc.total) + '%' }} /></div>
+            <div className="row between small" style={{ marginBottom: 8 }}><span>Ciclo {cyc.loops + 1}</span><span className="num">{cyc.blocksDone} de {cyc.blocks} blocos</span></div>
+            <div className="bar" style={{ marginBottom: 12 }}><i style={{ width: U.pct(cyc.blocksDone, cyc.blocks) + '%' }} /></div>
             <ul className="list">
               {cyc.items.slice(Math.max(0, cyc.currentIndex), Math.max(0, cyc.currentIndex) + 4).map((it, k) => {
                 const sb = Store.subject(it.subjectId);
                 return (
                   <li key={it.id}>
                     <SubjectDot s={sb} />
-                    <div className="grow"><div className="title">{sb ? sb.name : '?'}</div><div className="meta num">{U.fmtMin(it.done)} de {U.fmtMin(it.minutes)}</div></div>
+                    <div className="grow"><div className="title">{it.kind === 'review' ? 'Revisão/Questões' : sb ? sb.name : '?'}</div><div className="meta num">Bloco {(Math.max(0, cyc.currentIndex) + k) + 1}, {U.fmtMin(it.minutes)}</div></div>
                     {k === 0 && <span className="chip mark">Agora</span>}
                   </li>
                 );

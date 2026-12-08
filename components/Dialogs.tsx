@@ -411,7 +411,7 @@ function StartModal({ preset, onClose }: { preset: StartPreset; onClose: () => v
 /* ---------- disciplina ---------- */
 function SubjectModal({ sub, onDone, onClose }: { sub: Subject | null; onDone?: (s: Subject) => void; onClose: () => void }) {
   const [f, setF] = useState({
-    name: sub?.name || '', weight: String(sub?.weight ?? 1),
+    name: sub?.name || '', weight: String(Math.min(3, Math.max(1, Math.round(sub?.weight ?? 2)))), difficulty: String(sub?.difficulty ?? 2),
     color: sub?.color || COLORS[Store.subjects().length % COLORS.length], topics: '',
   });
   const set = (patch: Partial<typeof f>) => setF((x) => ({ ...x, ...patch }));
@@ -423,9 +423,9 @@ function SubjectModal({ sub, onDone, onClose }: { sub: Subject | null; onDone?: 
         label: sub ? 'Salvar' : 'Adicionar disciplina', cls: 'primary', onClick: () => {
           if (!f.name.trim()) { toast('Informe o nome da disciplina.', 'bad'); return false; }
           let res: Subject;
-          if (sub) { Store.updateSubject(sub.id, { name: f.name.trim(), weight: Number(f.weight) || 1, color: f.color }); res = sub; }
+          if (sub) { Store.updateSubject(sub.id, { name: f.name.trim(), weight: Number(f.weight) || 1, difficulty: Number(f.difficulty) || 2, color: f.color }); res = sub; }
           else {
-            res = Store.addSubject(Store.d.activePlanId!, { name: f.name, weight: Number(f.weight), color: f.color }, true);
+            res = Store.addSubject(Store.d.activePlanId!, { name: f.name, weight: Number(f.weight), difficulty: Number(f.difficulty), color: f.color }, true);
             if (f.topics.trim()) res.topics = Store.parseTopics(f.topics, true);
             Store.commit();
           }
@@ -437,8 +437,15 @@ function SubjectModal({ sub, onDone, onClose }: { sub: Subject | null; onDone?: 
       <div className="form-grid">
         <label className="field full"><span>Nome</span><input className="input" required value={f.name} placeholder="Ex.: Direito Constitucional" onChange={(e) => set({ name: e.target.value })} /></label>
         <label className="field"><span>Peso na prova</span>
-          <input className="input num" type="number" min={0} step={0.5} value={f.weight} onChange={(e) => set({ weight: e.target.value })} />
-          <small>Usado para sugerir o tempo no ciclo.</small>
+          <select className="input" value={f.weight} onChange={(e) => set({ weight: e.target.value })}>
+            <option value="1">1 · Baixo</option><option value="2">2 · Médio</option><option value="3">3 · Alto (muitas questões)</option>
+          </select>
+        </label>
+        <label className="field"><span>Sua dificuldade</span>
+          <select className="input" value={f.difficulty} onChange={(e) => set({ difficulty: e.target.value })}>
+            <option value="1">1 · Domino</option><option value="2">2 · Médio</option><option value="3">3 · Estou cru</option>
+          </select>
+          <small>Peso × dificuldade = blocos no ciclo.</small>
         </label>
         <div className="field"><span>Cor</span><Swatches value={f.color} colors={COLORS} onChange={(color) => set({ color })} /></div>
         {!sub && (

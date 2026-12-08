@@ -7,6 +7,7 @@ export type NavEntry = NavItem | { group: string };
 export const NAV: NavEntry[] = [
   { group: 'Estudar' },
   { id: 'painel', label: 'Painel', icon: 'painel', ready: true },
+  { id: 'estudar', label: 'Estudar agora', icon: 'play', ready: true },
   { id: 'cronometro', label: 'Cronômetro', icon: 'timer', ready: true },
   { id: 'plano', label: 'Plano e ciclo', icon: 'plano', ready: true },
   { id: 'edital', label: 'Edital verticalizado', icon: 'edital', ready: true },
@@ -25,5 +26,5 @@ export const NAV: NavEntry[] = [
 ];
 
 export const VIEWS = NAV.filter((n): n is NavItem => 'id' in n);
-export const BOTTOM = ['painel', 'cronometro', 'edital', 'cronograma'];
+export const BOTTOM = ['painel', 'estudar', 'cronometro', 'edital'];
 export const viewById = (id: string) => VIEWS.find((v) => v.id === id);

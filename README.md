@@ -13,6 +13,12 @@ npm run dev
 
 Abra http://localhost:3000.
 
+Testes (regras do ciclo de estudos):
+
+```bash
+npm test
+```
+
 ## Compatibilidade com os dados antigos
 
 Os dados continuam no `localStorage`, com as mesmas chaves (`mt_root_v1` e
@@ -53,6 +59,7 @@ components/
 | Painel                | js/views/painel.js          | migrada     |
 | Cronômetro            | js/views/cronometro.js + js/timer.js | migrada     |
 | Plano e ciclo         | js/views/plano.js           | migrada     |
+| Estudar agora         | (nova)                      | ciclo de estudos por blocos |
 | Edital verticalizado  | js/views/edital.js          | migrada     |
 | Revisões              | js/views/revisoes.js        | migrada     |
 | Cronograma            | js/views/cronograma.js      | migrada     |
@@ -86,3 +93,15 @@ Na instalação ele guarda todas as telas; depois, arquivos de `/_next/static/`
 vêm do cache e o resto vem da rede, com o cache como reserva. Uma redação
 aberta online fica disponível offline; uma nunca aberta cai no painel.
 # MarcaTexto-Web
+
+## Ciclo de estudos
+
+O ciclo é uma fila fixa e circular de blocos (`Plan.cycle.items`), sem vínculo
+com datas: o próximo bloco é sempre o primeiro pendente. As regras puras ficam em
+`lib/cycle.ts` (pontuação = peso × dificuldade, distribuição por horas, ordenação
+intercalada sem repetição nem afins lado a lado, revisões espalhadas, ponteiro de
+tópicos) e a execução no `Store` (`completeCycleBlock`, `skipCycleBlock`,
+`completeCycleReview`, `cycleSummary`, `generateCycle`). O ponteiro de cada
+disciplina é o primeiro tópico com `teoria = false`; ao terminar um tópico no ciclo
+são agendadas revisões no próximo bloco de revisão, em 7 e em 30 dias.
+Ciclos antigos (por minutos) continuam abrindo: cada etapa vira um bloco pendente.

@@ -8,11 +8,12 @@ import { Store } from '@/lib/store';
 import { useStore } from '@/lib/useStore';
 import { toast } from '@/lib/toast';
 import * as U from '@/lib/utils';
-import type { CycleItem, Plan } from '@/lib/types';
+import type { Plan } from '@/lib/types';
 import { useDialogs } from '../Dialogs';
 import { Icon } from '../Icon';
 import { Donut } from '../charts';
-import { Modal, SubjectDot } from '../ui';
+import { SubjectDot } from '../ui';
+import { CycleCountsModal, CycleSummary, GenerateCycleModal, blockTitle } from '../CycleDialogs';
 import { NoPlan, NoSubjects } from './NoPlan';
 
 type Tab = 'ciclo' | 'disciplinas' | 'metas';
@@ -68,63 +69,70 @@ export function Plano() {
 }
 
 /* ---------- ciclo ---------- */
-type CycleModal = { kind: 'item'; item: CycleItem | null } | { kind: 'generate' } | null;
+type CycleModal = { kind: 'generate'; reassess?: boolean } | { kind: 'counts' } | null;
 
 function Ciclo({ plan }: { plan: Plan }) {
   const dialogs = useDialogs();
   const [modal, setModal] = useState<CycleModal>(null);
+  const [drag, setDrag] = useState<{ from: number; over: number } | null>(null);
   const subs = Store.subjects();
   if (!subs.length) return <NoSubjects />;
 
   const st = Store.cycleState(plan.id)!;
-  const move = (id: string, dir: number) => Store.moveCycleItem(plan.id, id, dir);
-  const remove = (id: string) => Store.removeCycleItem(plan.id, id);
+  const cfg = Store.cycleConfig(plan.id);
   const restart = async () => {
-    if (await dialogs.confirm('Zerar o progresso da volta atual? As sessões continuam no histórico.')) Store.restartCycle(plan.id);
+    if (await dialogs.confirm('Zerar os blocos feitos nesta volta? Ela não conta como ciclo completo. O histórico e os tópicos estudados continuam.')) Store.restartCycle(plan.id);
   };
+  const remove = async (id: string) => {
+    if (await dialogs.confirm('Remover este bloco da sequência?')) Store.removeCycleItem(plan.id, id);
+  };
+  const drop = () => { if (drag) Store.reorderCycle(plan.id, drag.from, drag.over); setDrag(null); };
 
   const bySub: Record<string, number> = {};
-  st.items.forEach((it) => { bySub[it.subjectId] = (bySub[it.subjectId] || 0) + it.minutes; });
+  st.items.forEach((it) => { const k = it.kind === 'review' ? 'review' : it.subjectId; bySub[k] = (bySub[k] || 0) + 1; });
+  const last = st.loops > 0 ? Store.cycleSummary(plan.id, st.loops - 1) : null;
 
   return (
     <div className="grid dash">
       <section className="panel span-7">
         <div className="panel-head">
-          <h2>Etapas do ciclo</h2><span className="spacer" />
-          <button className="btn sm" onClick={() => setModal({ kind: 'generate' })}><Icon name="spark" />Gerar automaticamente</button>
-          <button className="btn sm primary" onClick={() => setModal({ kind: 'item', item: null })}><Icon name="plus" />Adicionar etapa</button>
+          <h2>Sequência do ciclo</h2><span className="spacer" />
+          <button className="btn sm" onClick={() => setModal({ kind: 'generate' })}><Icon name="spark" />{st.items.length ? 'Regenerar' : 'Gerar ciclo'}</button>
+          {st.items.length > 0 && <button className="btn sm" onClick={() => setModal({ kind: 'counts' })}>Ajustar blocos</button>}
         </div>
         <p className="muted small" style={{ marginTop: -6 }}>
-          No ciclo você estuda as disciplinas em sequência, sem dia fixo. Cada sessão registrada abate o tempo da etapa da disciplina. Ao completar todas, começa uma nova volta.
+          Uma fila fixa e circular. Sempre que for estudar, faça o próximo bloco pendente. Faltou um dia? Nada atrasa: você retoma de onde parou.
+          Arraste os blocos para mudar a ordem.
         </p>
         {st.items.length ? (
           <div className="cycle-list">
             {st.items.map((it, i) => {
               const s = Store.subject(it.subjectId);
               const current = i === st.currentIndex;
+              const over = drag && drag.over === i && drag.from !== i;
               return (
-                <div key={it.id} className={'cycle-item' + (current ? ' current' : '') + (it.complete ? ' done' : '')}>
+                <div
+                  key={it.id}
+                  className={'cycle-item' + (current ? ' current' : '') + (it.complete ? ' done' : '') + (over ? ' drop-target' : '') + (drag?.from === i ? ' dragging' : '')}
+                  draggable
+                  onDragStart={(e) => { e.dataTransfer.effectAllowed = 'move'; setDrag({ from: i, over: i }); }}
+                  onDragOver={(e) => { e.preventDefault(); if (drag && drag.over !== i) setDrag({ ...drag, over: i }); }}
+                  onDrop={(e) => { e.preventDefault(); drop(); }}
+                  onDragEnd={() => setDrag(null)}
+                >
                   <span className="n">{i + 1}</span>
-                  <div>
-                    <div className="row" style={{ gap: 8 }}>
-                      <SubjectDot s={s} /><strong>{s ? s.name : 'Disciplina removida'}</strong>
-                      {current && <span className="chip mark">Agora</span>}
-                      {it.complete && <span className="chip ok">Feito</span>}
-                    </div>
-                    <div className="row small muted" style={{ marginTop: 6, gap: 8 }}>
-                      <div className="bar thin" style={{ flex: 1, minWidth: 80 }}><i style={{ width: U.pct(it.done, it.minutes) + '%' }} /></div>
-                      <span className="num">{U.fmtMin(it.done)} / {U.fmtMin(it.minutes)}</span>
-                    </div>
+                  <div className="row" style={{ gap: 8 }}>
+                    {it.kind === 'review' ? <i className="dot" style={{ background: 'var(--muted)' }} /> : <SubjectDot s={s} />}
+                    <strong>{blockTitle(it)}</strong>
+                    {current && <span className="chip mark">Próximo</span>}
+                    {it.done > 0 && !it.skipped && <span className="chip ok">Feito</span>}
+                    {it.skipped && <span className="chip warn">Pulado</span>}
+                    {it.doneAt && <span className="muted small">{U.fmtDateTime(it.doneAt)}</span>}
                   </div>
                   <div className="row" style={{ gap: 4 }}>
-                    {current && (
-                      <button className="btn sm mark" onClick={() => dialogs.openStart({ subjectId: it.subjectId, minutes: it.minutes - it.done })}>
-                        <Icon name="play" /><span className="sr-only">Estudar</span>
-                      </button>
-                    )}
-                    <button className="btn sm ghost" aria-label="Subir" onClick={() => move(it.id, -1)}>▲</button>
-                    <button className="btn sm ghost" aria-label="Descer" onClick={() => move(it.id, 1)}>▼</button>
-                    <button className="btn sm ghost" aria-label="Editar" onClick={() => setModal({ kind: 'item', item: { id: it.id, subjectId: it.subjectId, minutes: it.minutes } })}><Icon name="edit" /></button>
+                    {current && <Link className="btn sm mark" href="/estudar"><Icon name="play" /><span className="sr-only">Estudar</span></Link>}
+                    <button className="btn sm ghost" aria-label="Subir" onClick={() => Store.moveCycleItem(plan.id, it.id, -1)}>▲</button>
+                    <button className="btn sm ghost" aria-label="Descer" onClick={() => Store.moveCycleItem(plan.id, it.id, 1)}>▼</button>
                     <button className="btn sm ghost" aria-label="Remover" onClick={() => remove(it.id)}><Icon name="trash" /></button>
                   </div>
                 </div>
@@ -132,123 +140,52 @@ function Ciclo({ plan }: { plan: Plan }) {
             })}
           </div>
         ) : (
-          <div className="empty"><h3>Ciclo vazio</h3><p>Gere o ciclo automaticamente pelos pesos das disciplinas ou adicione as etapas uma a uma.</p></div>
+          <div className="empty">
+            <h3>Ciclo vazio</h3>
+            <p>Gere o ciclo pelo peso e pela dificuldade de cada disciplina.</p>
+            <button className="btn primary" onClick={() => setModal({ kind: 'generate' })}><Icon name="spark" />Gerar ciclo</button>
+          </div>
         )}
       </section>
       <section className="panel span-5">
         <div className="panel-head">
-          <h2>Volta {st.loops + 1}</h2><span className="spacer" />
-          {st.items.length > 0 && <button className="btn sm" onClick={restart}>Reiniciar volta</button>}
+          <h2>Ciclo {st.loops + 1}</h2><span className="spacer" />
+          {st.items.length > 0 && <button className="btn sm" onClick={restart}>Zerar volta</button>}
         </div>
         <div className="stat">
-          <span className="value">{U.pct(st.done, st.total)}%</span>
-          <span className="sub">{U.fmtMin(st.done)} de {U.fmtMin(st.total)} nesta volta. {U.plural(st.loops, 'volta completa', 'voltas completas')} até agora.</span>
+          <span className="value">{st.blocksDone} / {st.blocks}</span>
+          <span className="sub">blocos nesta volta. {U.plural(st.loops, 'ciclo completo', 'ciclos completos')} até agora.</span>
         </div>
-        <div className="bar" style={{ margin: '12px 0 18px' }}><i style={{ width: U.pct(st.done, st.total) + '%' }} /></div>
+        <div className="bar" style={{ margin: '12px 0 18px' }}><i style={{ width: U.pct(st.blocksDone, st.blocks) + '%' }} /></div>
+        <div className="row small" style={{ marginBottom: 12 }}>
+          <label className="row" style={{ gap: 6 }}>Bloco de
+            <input className="input num" style={{ width: 76 }} type="number" min={5} step={5} defaultValue={cfg.blockMinutes} key={cfg.blockMinutes}
+              onBlur={(e) => { const m = Number(e.target.value); if (m && m !== cfg.blockMinutes) Store.setBlockMinutes(plan.id, m); }} /> min
+          </label>
+          <span className="muted">{U.fmtMin(st.total)} por volta{cfg.finalStretch ? ', modo reta final' : ''}</span>
+        </div>
         <Donut
-          segments={subs.filter((s) => bySub[s.id]).map((s) => ({ label: s.name, value: bySub[s.id], color: s.color }))}
-          fmt={(v) => U.fmtMin(v)} centerSub="por volta" label="Tempo de cada disciplina no ciclo"
+          segments={[
+            ...subs.filter((s) => bySub[s.id]).map((s) => ({ label: s.name, value: bySub[s.id], color: s.color })),
+            ...(bySub.review ? [{ label: 'Revisão/Questões', value: bySub.review, color: 'var(--muted)' }] : []),
+          ]}
+          fmt={(v) => U.plural(v, 'bloco', 'blocos')} centerSub="blocos" label="Blocos de cada disciplina no ciclo"
         />
       </section>
 
-      {modal?.kind === 'item' && <ItemModal plan={plan} item={modal.item} onClose={() => setModal(null)} />}
-      {modal?.kind === 'generate' && <GenerateModal plan={plan} onClose={() => setModal(null)} />}
+      {last && (
+        <section className="panel span-12">
+          <div className="panel-head">
+            <h2>Resumo do ciclo {last.loop + 1}</h2><span className="spacer" />
+            <button className="btn sm primary" onClick={() => setModal({ kind: 'generate', reassess: true })}>Reavaliar dificuldades</button>
+          </div>
+          <CycleSummary plan={plan} loop={last.loop} />
+        </section>
+      )}
+
+      {modal?.kind === 'generate' && <GenerateCycleModal plan={plan} reassess={modal.reassess} onClose={() => setModal(null)} />}
+      {modal?.kind === 'counts' && <CycleCountsModal plan={plan} onClose={() => setModal(null)} />}
     </div>
-  );
-}
-
-function ItemModal({ plan, item, onClose }: { plan: Plan; item: CycleItem | null; onClose: () => void }) {
-  const [subjectId, setSubjectId] = useState(item?.subjectId || Store.subjects()[0]?.id || '');
-  const [minutes, setMinutes] = useState(item?.minutes ?? 60);
-  return (
-    <Modal
-      title={item ? 'Editar etapa' : 'Nova etapa do ciclo'}
-      onClose={onClose}
-      actions={[{ label: 'Cancelar' }, {
-        label: 'Salvar', cls: 'primary', onClick: () => {
-          if (!minutes || minutes < 5) { toast('A etapa precisa ter pelo menos 5 minutos.', 'bad'); return false; }
-          if (!subjectId) { toast('Escolha a disciplina.', 'bad'); return false; }
-          Store.upsertCycleItem(plan.id, { id: item?.id, subjectId, minutes });
-        },
-      }]}
-    >
-      <div className="form-grid">
-        <label className="field"><span>Disciplina</span>
-          <select className="input" value={subjectId} onChange={(e) => setSubjectId(e.target.value)}>
-            {Store.subjects().map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
-          </select>
-        </label>
-        <label className="field"><span>Tempo da etapa (min)</span>
-          <input className="input num" type="number" min={5} step={5} value={minutes} onChange={(e) => setMinutes(Number(e.target.value))} />
-        </label>
-      </div>
-    </Modal>
-  );
-}
-
-/* Gera o ciclo: tempo proporcional a peso × dificuldade, blocos limitados e intercalados */
-function GenerateModal({ plan, onClose }: { plan: Plan; onClose: () => void }) {
-  const subs = Store.subjects();
-  const [hours, setHours] = useState(Math.max(4, Math.round(subs.length * 1.5)));
-  const [maxBlock, setMaxBlock] = useState(90);
-  const [rows, setRows] = useState(() => Object.fromEntries(subs.map((s) => [s.id, { w: s.weight, k: 2, on: true }])));
-  const setRow = (id: string, patch: Partial<{ w: number; k: number; on: boolean }>) => setRows((r) => ({ ...r, [id]: { ...r[id], ...patch } }));
-
-  const generate = () => {
-    const total = (Number(hours) || 6) * 60;
-    const mb = Math.max(20, Number(maxBlock) || 90);
-    const chosen = subs.filter((s) => rows[s.id].on).map((s) => ({ s, score: (Number(rows[s.id].w) || 0) * rows[s.id].k }));
-    const sum = U.sum(chosen, (c) => c.score);
-    if (!chosen.length || !sum) { toast('Inclua ao menos uma disciplina com peso maior que zero.', 'bad'); return false; }
-    const queues = chosen.map((c) => {
-      const mins = Math.max(30, Math.round((total * c.score) / sum / 15) * 15);
-      const n = Math.ceil(mins / mb);
-      const each = Math.round(mins / n / 5) * 5;
-      return Array.from({ length: n }, () => ({ id: U.uid(), subjectId: c.s.id, minutes: each }));
-    });
-    const out: CycleItem[] = [];
-    let added = true;
-    while (added) { added = false; queues.forEach((q) => { const x = q.shift(); if (x) { out.push(x); added = true; } }); }
-    // o peso informado aqui passa a ser o peso da disciplina
-    chosen.forEach((c) => { const w = Number(rows[c.s.id].w); if (w && w !== c.s.weight) Store.updateSubject(c.s.id, { weight: w }); });
-    Store.setCycleItems(plan.id, out);
-    toast('Ciclo gerado com ' + out.length + ' etapas.', 'ok');
-  };
-
-  return (
-    <Modal title="Gerar ciclo automaticamente" size="wide" onClose={onClose} actions={[{ label: 'Cancelar' }, { label: 'Gerar ciclo', cls: 'primary', onClick: generate }]}>
-      <p className="muted" style={{ marginTop: 0 }}>O tempo de cada disciplina é proporcional ao peso na prova e à sua dificuldade nela. Quanto mais difícil, mais tempo.</p>
-      <div className="form-grid" style={{ marginBottom: 14 }}>
-        <label className="field"><span>Horas por volta do ciclo</span>
-          <input className="input num" type="number" min={1} step={0.5} value={hours} onChange={(e) => setHours(Number(e.target.value))} />
-          <small>Uma volta passa por todas as disciplinas.</small>
-        </label>
-        <label className="field"><span>Bloco máximo (min)</span>
-          <input className="input num" type="number" min={20} step={5} value={maxBlock} onChange={(e) => setMaxBlock(Number(e.target.value))} />
-          <small>Disciplinas com mais tempo viram vários blocos intercalados.</small>
-        </label>
-      </div>
-      <div className="table-wrap">
-        <table className="table">
-          <thead><tr><th>Disciplina</th><th className="c">Peso</th><th className="c">Sua dificuldade</th><th className="c">Incluir</th></tr></thead>
-          <tbody>
-            {subs.map((s) => (
-              <tr key={s.id}>
-                <td><SubjectDot s={s} /> {s.name}</td>
-                <td className="c"><input className="input num" style={{ width: 80 }} type="number" min={0} step={0.5} value={rows[s.id].w} onChange={(e) => setRow(s.id, { w: Number(e.target.value) })} /></td>
-                <td className="c">
-                  <select className="input" style={{ width: 'auto' }} value={rows[s.id].k} onChange={(e) => setRow(s.id, { k: Number(e.target.value) })}>
-                    <option value={1}>Fácil</option><option value={2}>Média</option><option value={3}>Difícil</option>
-                  </select>
-                </td>
-                <td className="c"><input type="checkbox" checked={rows[s.id].on} style={{ width: 18, height: 18 }} onChange={(e) => setRow(s.id, { on: e.target.checked })} /></td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-      {plan.cycle.items.length > 0 && <p className="small" style={{ color: 'var(--warn)' }}>O ciclo atual será substituído.</p>}
-    </Modal>
   );
 }
 
@@ -282,7 +219,7 @@ function Disciplinas({ plan }: { plan: Plan }) {
       </div>
       <div className="table-wrap">
         <table className="table">
-          <thead><tr><th>Disciplina</th><th className="c">Peso</th><th className="c">Tópicos</th><th>Edital</th><th className="r">Tempo</th><th className="r">Questões</th><th className="r">Acertos</th><th /></tr></thead>
+          <thead><tr><th>Disciplina</th><th className="c">Peso</th><th className="c">Dificuldade</th><th className="c">Tópicos</th><th>Edital</th><th className="r">Tempo</th><th className="r">Questões</th><th className="r">Acertos</th><th /></tr></thead>
           <tbody>
             {subs.map((s) => {
               const t = Store.totals(Store.sessions({ subjectId: s.id }));
@@ -291,6 +228,7 @@ function Disciplinas({ plan }: { plan: Plan }) {
                 <tr key={s.id}>
                   <td><div className="row" style={{ gap: 8, flexWrap: 'nowrap' }}><SubjectDot s={s} /><strong>{s.name}</strong></div></td>
                   <td className="c num">{s.weight}</td>
+                  <td className="c num">{s.difficulty ?? 2}</td>
                   <td className="c num">{s.topics.length}</td>
                   <td style={{ minWidth: 140 }}>
                     <div className="row" style={{ gap: 8, flexWrap: 'nowrap' }}><div className="bar thin" style={{ flex: 1 }}><i style={{ width: p.pct + '%' }} /></div><span className="num small">{p.pct}%</span></div>

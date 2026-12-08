@@ -67,6 +67,7 @@ export function Edital() {
     if ((dq || status !== 'todos') && !topics.length) return null;
     return { s, topics };
   }).filter((b): b is { s: Subject; topics: Topic[] } => !!b);
+  const filtered = !!dq || status !== 'todos'; // com filtro, subir/descer trocaria tópicos escondidos
 
   return (
     <>
@@ -152,6 +153,10 @@ export function Edital() {
                             <td className="r nowrap">
                               <button className="btn sm ghost" title="Estudar com cronômetro" aria-label="Estudar" onClick={() => dialogs.openStart({ subjectId: s.id, topicId: t.id })}><Icon name="play" /></button>
                               <button className="btn sm ghost" title="Registrar estudo" aria-label="Registrar estudo" onClick={() => dialogs.openSession({ subjectId: s.id, topicId: t.id })}><Icon name="plus" /></button>
+                              {!filtered && <>
+                                <button className="btn sm ghost" title="Subir tópico" aria-label="Subir tópico" onClick={() => Store.moveTopic(s.id, t.id, -1)}>▲</button>
+                                <button className="btn sm ghost" title="Descer tópico" aria-label="Descer tópico" onClick={() => Store.moveTopic(s.id, t.id, 1)}>▼</button>
+                              </>}
                               <button className="btn sm ghost" title="Editar tópico" aria-label="Editar tópico" onClick={() => setModal({ kind: 'topic', sub: s, topic: t })}><Icon name="edit" /></button>
                               <button className="btn sm ghost" title="Excluir tópico" aria-label="Excluir tópico" onClick={() => delTopic(s, t)}><Icon name="trash" /></button>
                             </td>

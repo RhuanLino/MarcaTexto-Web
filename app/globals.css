@@ -441,6 +441,9 @@ table.table { width: 100%; border-collapse: collapse; font-size: 14px; }
 .cycle-item.current { border-color: var(--hl-strong); box-shadow: inset 4px 0 0 var(--hl-strong); }
 .cycle-item.done { opacity: .62; }
 .cycle-item .n { font-family: var(--font-display); font-weight: 700; color: var(--muted); text-align: center; }
+.cycle-item[draggable] { cursor: grab; }
+.cycle-item.dragging { opacity: .4; }
+.cycle-item.drop-target { border-color: var(--primary); box-shadow: inset 0 3px 0 var(--primary); }
 .cycle-wheel { display: grid; place-items: center; }
 
 /* ---------- edital verticalizado ---------- */

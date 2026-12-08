@@ -35,10 +35,53 @@ export interface Root {
   challenges: Challenge[];
 }
 
+/* Bloco do ciclo de estudos. O ciclo é uma fila circular: o próximo bloco é
+   sempre o primeiro ainda pendente, sem vínculo com datas ou dias da semana.
+   Itens antigos (ciclo por minutos) não têm `kind` e contam como bloco de disciplina. */
+export type CycleBlockKind = 'subject' | 'review';
+
 export interface CycleItem {
   id: string;
+  subjectId: string; // vazio nos blocos de Revisão/Questões
+  minutes: number; // duração do bloco
+  kind?: CycleBlockKind;
+  done?: boolean;
+  skipped?: boolean;
+  doneAt?: number | null;
+}
+
+export interface CycleConfig {
+  blockMinutes: number;
+  /* score: blocos = peso × dificuldade; hours: total de horas repartido pela pontuação */
+  mode: 'score' | 'hours';
+  totalHours: number;
+  reviewPct: number; // % do total de blocos que são de Revisão/Questões
+  finalStretch: boolean; // modo reta final: mais revisão
+  finalStretchPct: number;
+}
+
+/* Histórico do ciclo (para estatísticas e resumo de cada volta, nunca para cobrar prazo) */
+export interface CycleLogEntry {
+  id: string;
+  at: number;
+  loop: number; // índice da volta (0 = primeira)
+  action: 'done' | 'skip' | 'review';
+  blockId: string;
+  kind: CycleBlockKind;
   subjectId: string;
-  minutes: number;
+  topicId?: string;
+  topicFinished?: boolean;
+  reviewId?: string;
+  right?: number;
+  wrong?: number;
+}
+
+export interface PlanCycle {
+  items: CycleItem[];
+  loopStartedAt: number;
+  loops: number; // ciclos completos
+  config?: CycleConfig;
+  log?: CycleLogEntry[];
 }
 
 export interface Plan {
@@ -48,7 +91,7 @@ export interface Plan {
   cargo: string;
   examDate: ISODate | '';
   createdAt: number;
-  cycle: { items: CycleItem[]; loopStartedAt: number; loops: number };
+  cycle: PlanCycle;
 }
 
 export interface Topic {
@@ -67,9 +110,11 @@ export interface Subject {
   planId: string;
   name: string;
   color: string;
-  weight: number;
+  weight: number; // peso na prova, 1 (baixo) a 3 (alto)
+  difficulty?: number; // 1 = domina, 3 = está cru (padrão 2)
+  related?: string[]; // disciplinas afins, que o ciclo evita colocar lado a lado
   order: number;
-  topics: Topic[];
+  topics: Topic[]; // na ordem do edital; o ponteiro é o primeiro com teoria = false
   createdAt: number;
 }
 
@@ -107,6 +152,9 @@ export interface Review {
   doneAt: number | null;
   createdAt: number;
   note?: string; // revisões manuais
+  source?: 'cycle'; // agendada ao concluir um tópico no ciclo
+  right?: number; // questões feitas na revisão (opcional)
+  wrong?: number;
 }
 
 export interface CalendarEvent {
