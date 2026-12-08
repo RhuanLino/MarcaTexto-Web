@@ -13,15 +13,15 @@ export const NAV: NavEntry[] = [
   { id: 'revisoes', label: 'Revisões', icon: 'revisao', ready: true },
   { group: 'Organizar' },
   { id: 'cronograma', label: 'Cronograma', icon: 'cal', ready: true },
-  { id: 'horarios', label: 'Horários da semana', icon: 'horarios' },
+  { id: 'horarios', label: 'Horários da semana', icon: 'horarios', ready: true },
   { id: 'historico', label: 'Histórico', icon: 'historico', ready: true },
   { group: 'Acompanhar' },
-  { id: 'estatisticas', label: 'Estatísticas', icon: 'stats' },
-  { id: 'simulados', label: 'Simulados', icon: 'simulado' },
-  { id: 'redacoes', label: 'Redações', icon: 'redacao' },
-  { id: 'competicao', label: 'Competição', icon: 'trofeu' },
+  { id: 'estatisticas', label: 'Estatísticas', icon: 'stats', ready: true },
+  { id: 'simulados', label: 'Simulados', icon: 'simulado', ready: true },
+  { id: 'redacoes', label: 'Redações', icon: 'redacao', ready: true },
+  { id: 'competicao', label: 'Competição', icon: 'trofeu', ready: true },
   { group: '' },
-  { id: 'config', label: 'Configurações', icon: 'config' },
+  { id: 'config', label: 'Configurações', icon: 'config', ready: true },
 ];
 
 export const VIEWS = NAV.filter((n): n is NavItem => 'id' in n);

@@ -60,7 +60,7 @@ export function Revisoes() {
         </div>
         <span className="spacer" />
         <span className="muted small">
-          Intervalos: {s.reviewIntervals.join(', ')} dias{s.autoReviews ? '' : ' (automáticas desligadas)'}. <Link href="/config">Alterar</Link>
+          Intervalos: {s.reviewIntervals.join(', ')} dias{s.autoReviews ? '' : ' (automáticas desligadas)'}. <Link href="/config/estudo">Alterar</Link>
         </span>
         <button className="btn primary" onClick={() => setAdding(true)}><Icon name="plus" />Revisão manual</button>
       </div>

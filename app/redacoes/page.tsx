@@ -1,7 +1,7 @@
-import { EmMigracao } from '@/components/views/EmMigracao';
+import { Redacoes } from '@/components/views/Redacoes';
 
 export const metadata = { title: 'Redações' };
 
 export default function Page() {
-  return <EmMigracao id="redacoes" />;
+  return <Redacoes />;
 }

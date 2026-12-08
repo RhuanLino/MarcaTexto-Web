@@ -83,6 +83,61 @@ export function Bars({ data, goal, fmt = String, minutes, height = 200, label = 
   );
 }
 
+/* Linha com pontos (ex.: evolução dos acertos por semana) */
+export function Line({ points, max, fmt = String, height = 200, label = 'Gráfico de linha', color = 'var(--series-1)' }: {
+  points: BarDatum[]; max?: number; fmt?: (v: number) => string; height?: number; label?: string; color?: string;
+}) {
+  const [ref, W] = useWidth();
+  const H = height, padL = 40, padB = 26, padT = 12, padR = 14;
+  const maxV = max || niceMax(Math.max(...points.map((p) => p.value), 1));
+  const iw = W - padL - padR, ih = H - padT - padB;
+  const step = points.length > 1 ? iw / (points.length - 1) : 0;
+  const xy = points.map((p, i) => [padL + (points.length > 1 ? step * i : iw / 2), padT + ih - (p.value / maxV) * ih]);
+  const every = Math.ceil(points.length / Math.min(10, Math.floor((W - 54) / 46)));
+  return (
+    <div ref={ref} className="chart">
+      <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={label}>
+        {[0, 1, 2, 3, 4].map((i) => {
+          const y = padT + ih - (ih * i) / 4;
+          return (
+            <g key={i}>
+              <line className={i === 0 ? 'baseline' : 'grid-line'} x1={padL} x2={W - padR} y1={y} y2={y} />
+              <text className="axis" x={padL - 6} y={y + 4} textAnchor="end">{fmt((maxV * i) / 4)}</text>
+            </g>
+          );
+        })}
+        {points.length > 0 && (
+          <polyline fill="none" stroke={color} strokeWidth={2} strokeLinejoin="round" strokeLinecap="round" points={xy.map((p) => p.join(',')).join(' ')} />
+        )}
+        {points.map((p, i) => (
+          <g key={i}>
+            <circle cx={xy[i][0]} cy={xy[i][1]} r={4.5} fill={color} stroke="var(--surface)" strokeWidth={2} />
+            <circle className="hit" r={14} cx={xy[i][0]} cy={xy[i][1]} data-tip-title={p.tipTitle || p.label} data-tip={p.tip || fmt(p.value)} />
+            {(i % every === 0 || i === points.length - 1) && <text className="axis" x={xy[i][0]} y={H - 8} textAnchor="middle">{p.label}</text>}
+          </g>
+        ))}
+      </svg>
+    </div>
+  );
+}
+
+/* Barras horizontais com rótulo e valor (ex.: tempo por disciplina) */
+export function HBars({ rows }: { rows: { label: string; value: number; display: string; color: string; tip?: string }[] }) {
+  if (!rows.length) return <p className="muted small">Sem dados no período.</p>;
+  const max = Math.max(...rows.map((r) => r.value), 1);
+  return (
+    <div className="hbar">
+      {rows.map((r, i) => (
+        <div key={i} style={{ display: 'contents' }}>
+          <div className="lbl" title={r.label}><i className="dot" style={{ background: r.color }} />{r.label}</div>
+          <div className="track" data-tip-title={r.label} data-tip={r.tip || r.display}><i style={{ width: ((r.value / max) * 100).toFixed(1) + '%', background: r.color }} /></div>
+          <div className="val">{r.display}</div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 export function Donut({ segments, fmt = String, center, centerSub = 'total', label = 'Distribuição' }: {
   segments: { label: string; value: number; color: string }[]; fmt?: (v: number) => string; center?: string; centerSub?: string; label?: string;
 }) {

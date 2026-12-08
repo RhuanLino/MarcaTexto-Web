@@ -51,19 +51,19 @@ components/
 | --------------------- | --------------------------- | ----------- |
 | Onboarding            | js/views/onboarding.js      | migrada     |
 | Painel                | js/views/painel.js          | migrada     |
-| Cronômetro            | js/views/cronometro.js + js/timer.js | migrada (avisos de fim de fase; lembretes agendados pendentes) |
+| Cronômetro            | js/views/cronometro.js + js/timer.js | migrada     |
 | Plano e ciclo         | js/views/plano.js           | migrada     |
 | Edital verticalizado  | js/views/edital.js          | migrada     |
 | Revisões              | js/views/revisoes.js        | migrada     |
 | Cronograma            | js/views/cronograma.js      | migrada     |
-| Horários da semana    | js/views/horarios.js        | pendente    |
+| Horários da semana    | js/views/horarios.js        | migrada     |
 | Histórico             | js/views/historico.js       | migrada     |
-| Estatísticas          | js/views/estatisticas.js    | pendente    |
-| Simulados             | js/views/simulados.js       | pendente    |
-| Redações              | js/views/redacoes.js + js/ai.js | pendente |
-| Competição            | js/views/competicao.js      | pendente    |
-| Configurações         | js/views/config.js          | pendente    |
-| Notificações e offline| js/notify.js, sw.js         | pendente    |
+| Estatísticas          | js/views/estatisticas.js    | migrada     |
+| Simulados             | js/views/simulados.js       | migrada     |
+| Redações              | js/views/redacoes.js + js/ai.js | migrada (lista em /redacoes, editor em /redacoes/[id]) |
+| Competição            | js/views/competicao.js      | migrada     |
+| Configurações         | js/views/config.js          | migrada     |
+| Notificações e offline| js/notify.js, sw.js         | migrada     |
 
 Telas pendentes mostram um aviso (`components/views/EmMigracao.tsx`). Para migrar
 uma: crie `components/views/<Tela>.tsx` (client component que chama `useStore()`
@@ -71,7 +71,18 @@ e retorna `null` enquanto `Store.loaded` for falso), troque o conteúdo de
 `app/<rota>/page.tsx` e marque `ready: true` em `lib/nav.ts`.
 
 O estado do cronômetro usa a mesma chave da versão original (`mt_timer_v1`).
-Os avisos de fim de pomodoro e de temporizador já funcionam (som, aviso no app e
-notificação do sistema se permitida); os lembretes agendados de `js/notify.js`
-e o service worker ainda não.
+Os avisos de fim de pomodoro e de temporizador funcionam (som, aviso no app e
+notificação do sistema se permitida).
+
+Lembretes agendados (`lib/notify.ts`, iniciados no `AppShell`): a cada 20 s, e
+quando a aba volta a ficar visível, o app confere os horários da semana, os
+agendamentos de hoje com aviso, o resumo diário de revisões e a meta do dia.
+Cada aviso dispara uma vez por dia; os já enviados ficam em `mt_fired_<perfil>`.
+Como na versão original, só funcionam com o app aberto em alguma aba.
+
+Modo offline: `public/sw.js` é registrado só na build de produção
+(`npm run build && npm start`), para não atrapalhar o recarregamento do dev.
+Na instalação ele guarda todas as telas; depois, arquivos de `/_next/static/`
+vêm do cache e o resto vem da rede, com o cache como reserva. Uma redação
+aberta online fica disponível offline; uma nunca aberta cai no painel.
 # MarcaTexto-Web

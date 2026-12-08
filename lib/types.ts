@@ -14,11 +14,17 @@ export interface Profile {
   importedAt?: number;
 }
 
+export type ChallengeMetric = 'minutes' | 'questions' | 'accuracy' | 'days' | 'sessions';
+
 export interface Challenge {
   id: string;
   createdAt: number;
+  title: string;
+  metric: ChallengeMetric;
+  goal: number; // em minutos quando a medida é tempo; 0 = sem meta
+  start: ISODate;
+  end: ISODate;
   participants: string[];
-  [key: string]: unknown;
 }
 
 export interface Root {
@@ -127,7 +133,9 @@ export interface ScheduleBlock {
   start: string;
   end: string;
   label?: string;
-  subjectId?: string;
+  subjectId?: string; // vazio: segue o ciclo
+  notify?: boolean;
+  createdAt?: number;
   [key: string]: unknown;
 }
 
@@ -151,7 +159,66 @@ export interface Settings {
   essayCharsPerLine: number;
 }
 
+export interface Simulado {
+  id: string;
+  planId: string;
+  name: string;
+  date: ISODate;
+  banca: string;
+  minutes: number; // tempo de prova
+  total: number; // 0: usa certas + erradas
+  right: number;
+  wrong: number;
+  notes: string;
+  perSubject: { subjectId: string; right: number; wrong: number }[];
+  createdAt?: number;
+}
+
 export interface EssayTheme { id: string; title: string; text: string; custom: boolean }
+
+export type EssayStatus = 'rascunho' | 'concluida' | 'corrigida';
+export interface EssayCriterion { name: string; max: number }
+
+/* resposta da IA, como pedida em lib/ai.ts */
+export interface EssayAIData {
+  criterios: { nome: string; nota: number; max: number; comentario: string }[];
+  erros_lingua?: number;
+  lista_erros?: { trecho: string; correcao: string; tipo: string }[];
+  pontos_fortes?: string[];
+  pontos_a_melhorar?: string[];
+  comentario_geral?: string;
+  sugestao_reescrita?: string;
+}
+
+export interface EssayCorrection {
+  id: string;
+  by: string;
+  ai: boolean;
+  mode: string; // 'criterios' | 'cebraspe'
+  scores: (EssayCriterion & { score: number; comment?: string })[];
+  errors: number; // NE (CEBRASPE)
+  lines: number; // TL (CEBRASPE)
+  comments: string;
+  aiData?: EssayAIData;
+  createdAt: number;
+}
+
+export interface Essay {
+  id: string;
+  title: string;
+  themeId: string;
+  themeText: string;
+  model: string; // chave de ESSAY_MODELS
+  criteria: EssayCriterion[];
+  maxLines: number;
+  timeLimit: number; // minutos; 0 = sem regressivo
+  text: string;
+  status: EssayStatus;
+  timeSpentSec: number;
+  corrections: EssayCorrection[];
+  createdAt: number;
+  updatedAt: number;
+}
 
 export interface ProfileData {
   schema: number;
@@ -163,8 +230,8 @@ export interface ProfileData {
   reviews: Review[];
   events: CalendarEvent[];
   schedule: ScheduleBlock[];
-  simulados: { id: string; planId: string; [key: string]: unknown }[];
-  essays: { id: string; status: string; [key: string]: unknown }[];
+  simulados: Simulado[];
+  essays: Essay[];
   essayThemes: EssayTheme[];
   notifications: Notification[];
 }

@@ -5,7 +5,7 @@
 import * as U from './utils';
 import { toast } from './toast';
 import type {
-  CalendarEvent, Challenge, CycleItem, Plan, Profile, ProfileData, Review, Root, Session, Settings, Subject, Topic, Totals,
+  CalendarEvent, Challenge, CycleItem, Essay, EssayCorrection, Plan, Profile, ProfileData, Review, Root, ScheduleBlock, Session, Settings, Subject, Topic, Totals,
 } from './types';
 
 const ROOT_KEY = 'mt_root_v1';
@@ -470,6 +470,28 @@ export const Store = {
     (this.d as unknown as Record<string, { id: string }[]>)[collection] = (this.d[collection] as { id: string }[]).filter((x) => x.id !== id);
     this.commit();
   },
+  /* redações */
+  essay(id: string) { return this.d.essays.find((e) => e.id === id) || null; },
+  updateEssay(id: string, patch: Partial<Essay>, touch = true) {
+    const e = this.essay(id);
+    if (!e) return;
+    Object.assign(e, patch, touch ? { updatedAt: Date.now() } : {});
+    this.commit();
+  },
+  addCorrection(id: string, c: Omit<EssayCorrection, 'id' | 'createdAt'>) {
+    const e = this.essay(id);
+    if (!e) return;
+    e.corrections.push({ id: U.uid(), createdAt: Date.now(), ...c });
+    e.status = 'corrigida';
+    this.commit();
+  },
+  removeCorrection(id: string, cid: string) {
+    const e = this.essay(id);
+    if (!e) return;
+    e.corrections = e.corrections.filter((c) => c.id !== cid);
+    if (!e.corrections.length && e.status === 'corrigida') e.status = 'concluida';
+    this.commit();
+  },
   /* agendamentos do cronograma */
   addEvents(list: Omit<CalendarEvent, 'id' | 'createdAt'>[]) {
     list.forEach((e) => this.d.events.push({ id: U.uid(), createdAt: Date.now(), ...e } as CalendarEvent));
@@ -502,6 +524,12 @@ export const Store = {
     this.commit();
     return n;
   },
+  /* horários da semana */
+  addScheduleBlocks(list: Omit<ScheduleBlock, 'id' | 'createdAt'>[]) {
+    list.forEach((b) => this.d.schedule.push({ id: U.uid(), createdAt: Date.now(), ...b } as ScheduleBlock));
+    this.commit();
+  },
+  clearSchedule() { this.d.schedule = []; this.commit(); },
   /* horários fixos de um dia, sem os que já viraram agendamento gerado pelo ciclo */
   blocksForDay(day: string) {
     const d = this.d;

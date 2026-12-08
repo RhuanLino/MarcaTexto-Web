@@ -44,6 +44,8 @@ interface Dialogs {
   openSubject: (s?: Subject | null, onDone?: (s: Subject) => void) => void;
   askPin: (p: Profile) => Promise<boolean>;
   confirm: (message: string, o?: { title?: string; ok?: string; danger?: boolean }) => Promise<boolean>;
+  /* troca o perfil em uso: pede o PIN e avisa se houver cronômetro em andamento */
+  switchProfile: (id: string, skipPin?: boolean) => Promise<void>;
 }
 
 const Ctx = createContext<Dialogs | null>(null);
@@ -63,7 +65,10 @@ export function DialogsProvider({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const close = useCallback(() => setOpen(null), []);
 
-  const api = useMemo<Dialogs>(() => ({
+  const api = useMemo<Dialogs>(() => {
+    const askPin = (prof: Profile) => (prof.pin ? new Promise<boolean>((resolve) => setOpen({ kind: 'pin', prof, resolve })) : Promise.resolve(true));
+    const confirm: Dialogs['confirm'] = (message, o = {}) => new Promise((resolve) => setOpen({ kind: 'confirm', message, o, resolve }));
+    return {
     openPlan: (plan = null) => setOpen({ kind: 'plan', plan }),
     openSession: (opts = {}) => {
       if (!Store.plan()) { toast('Crie um plano de estudos antes de registrar.', 'bad'); router.push('/plano'); return; }
@@ -89,9 +94,22 @@ export function DialogsProvider({ children }: { children: React.ReactNode }) {
     },
     openSubject: (sub = null, onDone) => setOpen({ kind: 'subject', sub, onDone }),
     openProfile: (prof = null, onDone) => setOpen({ kind: 'profile', prof, onDone }),
-    askPin: (prof) => (prof.pin ? new Promise((resolve) => setOpen({ kind: 'pin', prof, resolve })) : Promise.resolve(true)),
-    confirm: (message, o = {}) => new Promise((resolve) => setOpen({ kind: 'confirm', message, o, resolve })),
-  }), [router]);
+    askPin,
+    confirm,
+    switchProfile: async (id, skipPin = false) => {
+      const p = Store.profile(id);
+      if (!p) return;
+      if (!skipPin && !(await askPin(p))) return;
+      if (Timer.active && Timer.state!.profileId !== id) {
+        const ok = await confirm('Há um cronômetro em andamento no perfil atual. Trocar de perfil vai descartá-lo. Continuar?', { danger: true, ok: 'Trocar e descartar' });
+        if (!ok) return;
+        Timer.reset();
+      }
+      Store.setActive(id);
+      toast('Agora estudando como ' + p.name + '.', 'ok');
+    },
+  };
+  }, [router]);
 
   return (
     <Ctx.Provider value={api}>

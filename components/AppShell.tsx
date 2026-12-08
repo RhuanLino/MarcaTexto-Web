@@ -10,6 +10,7 @@ import { Store } from '@/lib/store';
 import { Timer, useTimer } from '@/lib/timer';
 import { useStore } from '@/lib/useStore';
 import { toast } from '@/lib/toast';
+import { notifyPermission, registerServiceWorker, startReminders } from '@/lib/notify';
 import { fmtDateTime } from '@/lib/utils';
 import { BOTTOM, NAV, viewById } from '@/lib/nav';
 import { DialogsProvider, useDialogs } from './Dialogs';
@@ -25,6 +26,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     // perfil importado (competidor) não pode ser o perfil em uso
     if (Store.me?.imported) Store.setActive(Store.localProfiles()[0]?.id || null);
     Timer.load();
+    registerServiceWorker();
     setReady(true); // eslint-disable-line react-hooks/set-state-in-effect -- os dados só existem no navegador
   }, []);
   return (
@@ -71,6 +73,9 @@ function Chrome({ children }: { children: React.ReactNode }) {
   const [pop, setPop] = useState<Pop>(null);
   const closePop = useCallback(() => setPop(null), []);
 
+  // lembretes agendados enquanto o app estiver aberto, e o service worker (offline)
+  useEffect(() => startReminders(), []);
+
   const me = Store.me!;
   const plan = Store.plan();
   const unread = Store.d.notifications.some((n) => !n.read);
@@ -85,18 +90,7 @@ function Chrome({ children }: { children: React.ReactNode }) {
     Store.setTheme(cur === 'dark' ? 'light' : 'dark');
   };
 
-  const switchProfile = async (id: string, skipPin = false) => {
-    const p = Store.profile(id);
-    if (!p) return;
-    if (!skipPin && !(await dialogs.askPin(p))) return;
-    if (Timer.active && Timer.state!.profileId !== id) {
-      const ok = await dialogs.confirm('Há um cronômetro em andamento no perfil atual. Trocar de perfil vai descartá-lo. Continuar?', { danger: true, ok: 'Trocar e descartar' });
-      if (!ok) return;
-      Timer.reset();
-    }
-    Store.setActive(id);
-    toast('Agora estudando como ' + p.name + '.', 'ok');
-  };
+  const switchProfile = dialogs.switchProfile;
 
   return (
     <div id="app" className="app">
@@ -175,15 +169,15 @@ function Chrome({ children }: { children: React.ReactNode }) {
             </button>
             <button className="pop-item" onClick={() => { closePop(); dialogs.openProfile(me); }}>Editar meu perfil</button>
             <button className="pop-item" onClick={() => { closePop(); router.push('/competicao'); }}>Ver competição</button>
-            <button className="pop-item" onClick={() => { closePop(); router.push('/config'); }}>Gerenciar perfis e backup</button>
+            <button className="pop-item" onClick={() => { closePop(); router.push('/config/perfis'); }}>Gerenciar perfis e backup</button>
           </Popover>
         )}
         {pop?.kind === 'bell' && (
           <Popover anchor={pop.anchor} onClose={closePop}>
             <div className="pop-title">Notificações</div>
-            {!Store.settings.notify.enabled && (
+            {(!Store.settings.notify.enabled || notifyPermission() !== 'granted') && (
               <div className="notif" style={{ background: 'var(--warn-soft)' }}>
-                Os lembretes de horários e revisões estão desligados. <Link href="/config" onClick={closePop}>Configurar</Link>
+                Os lembretes de horários e revisões estão {Store.settings.notify.enabled ? 'ativos só dentro do app' : 'desligados'}. <Link href="/config/notificacoes" onClick={closePop}>Configurar</Link>
               </div>
             )}
             <div className="notif-list">

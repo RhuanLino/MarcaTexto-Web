@@ -1,7 +1,7 @@
-import { EmMigracao } from '@/components/views/EmMigracao';
+import { Config } from '@/components/views/Config';
 
 export const metadata = { title: 'Configurações' };
 
 export default function Page() {
-  return <EmMigracao id="config" />;
+  return <Config tab="perfis" />;
 }
