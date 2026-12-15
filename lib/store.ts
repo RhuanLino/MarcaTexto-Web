@@ -4,6 +4,7 @@
 
 import * as U from './utils';
 import * as C from './cycle';
+import { parseEditalText, parseTopicsText } from './edital';
 import { toast } from './toast';
 import type {
   CalendarEvent, Challenge, CycleConfig, CycleItem, CycleLogEntry, Essay, EssayCorrection, Plan, Profile, ProfileData, Review, Root, ScheduleBlock, Session, Settings, Subject, Topic, Totals,
@@ -266,20 +267,20 @@ export const Store = {
     d.schedule.forEach((e) => { if (e.subjectId === id) e.subjectId = ''; });
     this.commit();
   },
-  moveSubject(id: string, dir: number) {
-    const list = this.subjects();
-    const i = list.findIndex((s) => s.id === id), j = i + dir;
-    if (j < 0 || j >= list.length) return;
-    [list[i], list[j]] = [list[j], list[i]];
-    list.forEach((s, k) => { s.order = k; });
+  /* reordenação (arrastar e soltar): leva o item da posição `from` para `to` */
+  reorderSubjects(from: number, to: number, planId?: string) {
+    const list = this.subjects(planId);
+    if (from === to || from < 0 || to < 0 || from >= list.length || to >= list.length) return;
+    const [s] = list.splice(from, 1);
+    list.splice(to, 0, s);
+    list.forEach((x, k) => { x.order = k; });
     this.commit();
   },
-  moveTopic(subjectId: string, topicId: string, dir: number) {
+  reorderTopics(subjectId: string, from: number, to: number) {
     const s = this.subject(subjectId);
-    if (!s) return;
-    const i = s.topics.findIndex((t) => t.id === topicId), j = i + dir;
-    if (i < 0 || j < 0 || j >= s.topics.length) return;
-    [s.topics[i], s.topics[j]] = [s.topics[j], s.topics[i]];
+    if (!s || from === to || from < 0 || to < 0 || from >= s.topics.length || to >= s.topics.length) return;
+    const [t] = s.topics.splice(from, 1);
+    s.topics.splice(to, 0, t);
     this.commit();
   },
   /* disciplinas afins (relação simétrica) */
@@ -299,41 +300,17 @@ export const Store = {
     return s ? s.topics.find((t) => t.id === topicId) || null : null;
   },
 
-  /* Lê um texto de edital e devolve tópicos com nível pela numeração.
-     Também separa tópicos que vêm todos num parágrafo ("1 Tal. 2 Outro. 3 ..."). */
-  parseTopics(text: string, splitInline?: boolean): Topic[] {
-    const out: Topic[] = [];
-    let lines = String(text || '').replace(/\r/g, '').split('\n').map((l) => l.trim()).filter(Boolean);
-    if (splitInline) {
-      const expanded: string[] = [];
-      lines.forEach((l) => {
-        l.split(/\s+(?=\d+(?:\.\d+)*\.?\s+[A-ZÁÉÍÓÚÂÊÔÃÕÇ])/).forEach((p) => { if (p.trim()) expanded.push(p.trim()); });
-      });
-      lines = expanded;
-    }
-    lines.forEach((line) => {
-      const clean = line.replace(/^[-•*–]\s*/, '');
-      const m = clean.match(/^(\d+(?:\.\d+)*)\.?\s*[-–:)]?\s*(.*)$/);
-      let level = 1, num = '', name = clean;
-      if (m && m[2]) { num = m[1]; level = Math.min(4, num.split('.').length); name = m[2]; }
-      name = name.replace(/[.;]\s*$/, '').trim();
-      if (!name) return;
-      out.push({ id: U.uid(), num, name, level, teoria: false, revisao: false, questoes: false, notes: '' });
-    });
-    return out;
+  /* Lê tópicos colados do edital (numerados ou não, um por linha ou no mesmo
+     parágrafo). As regras ficam em lib/edital.ts. */
+  parseTopics(text: string): Topic[] {
+    return parseTopicsText(text).map((t) => ({ id: U.uid(), ...t, teoria: false, revisao: false, questoes: false, notes: '' }));
   },
-  /* Importação completa: linhas começando com # viram disciplinas */
-  parseFullEdital(text: string, splitInline?: boolean) {
-    const blocks: { name: string; lines: string[] }[] = [];
-    let cur: { name: string; lines: string[] } | null = null;
-    String(text || '').replace(/\r/g, '').split('\n').forEach((raw) => {
-      const line = raw.trim();
-      if (!line) return;
-      if (line.startsWith('#')) { cur = { name: line.replace(/^#+\s*/, '').replace(/:$/, ''), lines: [] }; blocks.push(cur); return; }
-      if (!cur) { cur = { name: 'Disciplina sem nome', lines: [] }; blocks.push(cur); }
-      cur.lines.push(line);
-    });
-    return blocks.map((b) => ({ name: b.name, topics: this.parseTopics(b.lines.join('\n'), splitInline) }));
+  /* Conteúdo programático inteiro: reconhece as disciplinas sozinho (# continua valendo) */
+  parseFullEdital(text: string) {
+    return parseEditalText(text).map((b) => ({
+      name: b.name,
+      topics: b.topics.map((t) => ({ id: U.uid(), ...t, teoria: false, revisao: false, questoes: false, notes: '' })),
+    }));
   },
 
   /* ---------- sessões de estudo ---------- */

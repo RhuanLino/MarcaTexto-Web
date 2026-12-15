@@ -433,17 +433,15 @@ table.table { width: 100%; border-collapse: collapse; font-size: 14px; }
 .timer-controls { display: flex; gap: 10px; flex-wrap: wrap; justify-content: center; }
 
 /* ---------- ciclo ---------- */
-.cycle-list { display: flex; flex-direction: column; gap: 8px; }
+.cycle-list { display: flex; flex-direction: column; gap: 8px; padding-left: 26px; }
 .cycle-item {
+  position: relative;
   display: grid; grid-template-columns: 28px 1fr auto; gap: 12px; align-items: center;
   padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface);
 }
 .cycle-item.current { border-color: var(--hl-strong); box-shadow: inset 4px 0 0 var(--hl-strong); }
 .cycle-item.done { opacity: .62; }
 .cycle-item .n { font-family: var(--font-display); font-weight: 700; color: var(--muted); text-align: center; }
-.cycle-item[draggable] { cursor: grab; }
-.cycle-item.dragging { opacity: .4; }
-.cycle-item.drop-target { border-color: var(--primary); box-shadow: inset 0 3px 0 var(--primary); }
 .cycle-wheel { display: grid; place-items: center; }
 
 /* ---------- edital verticalizado ---------- */
@@ -622,3 +620,21 @@ table.table { width: 100%; border-collapse: collapse; font-size: 14px; }
   .view { padding: 0; }
   .sheet { box-shadow: none; }
 }
+
+/* ---------- arrastar para reordenar (alça de 6 pontinhos) ---------- */
+.grip {
+  display: inline-grid; place-items: center; width: 22px; height: 30px; padding: 0;
+  border: 0; border-radius: 6px; background: transparent; color: var(--muted);
+  cursor: grab; touch-action: none; opacity: .55; transition: opacity .15s, background .15s;
+}
+.grip:hover, .grip:focus-visible { opacity: 1; background: var(--surface-2); color: var(--ink-2); }
+.grip:active { cursor: grabbing; }
+tr:hover .grip, .cycle-item:hover .grip { opacity: 1; }
+/* fora do card, no canto esquerdo */
+.grip.outside { position: absolute; left: -27px; top: 50%; transform: translateY(-50%); }
+.table th.grip-cell, .table td.grip-cell { width: 30px; padding: 0 0 0 6px; }
+.reorder-dragging { opacity: .4; }
+.cycle-item.reorder-over.before { box-shadow: 0 -3px 0 var(--primary); }
+.cycle-item.reorder-over.after { box-shadow: 0 3px 0 var(--primary); }
+tr.reorder-over.before > td { box-shadow: inset 0 3px 0 var(--primary); }
+tr.reorder-over.after > td { box-shadow: inset 0 -3px 0 var(--primary); }
