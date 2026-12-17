@@ -112,6 +112,7 @@ export interface Subject {
   color: string;
   weight: number; // peso na prova, 1 (baixo) a 3 (alto)
   difficulty?: number; // 1 = domina, 3 = está cru (padrão 2)
+  items?: number; // itens (questões) que a disciplina vale na prova, usado no pré-edital
   related?: string[]; // disciplinas afins, que o ciclo evita colocar lado a lado
   order: number;
   topics: Topic[]; // na ordem do edital; o ponteiro é o primeiro com teoria = false

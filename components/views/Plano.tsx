@@ -15,8 +15,9 @@ import { Donut } from '../charts';
 import { SubjectDot } from '../ui';
 import { CycleCountsModal, CycleSummary, GenerateCycleModal, blockTitle } from '../CycleDialogs';
 import { NoPlan, NoSubjects } from './NoPlan';
+import { PreEdital } from './PreEdital';
 
-type Tab = 'ciclo' | 'disciplinas' | 'metas';
+type Tab = 'preedital' | 'ciclo' | 'disciplinas' | 'metas';
 const memo = { tab: 'ciclo' as Tab }; // aba lembrada ao trocar de tela, como no original
 
 export function Plano() {
@@ -59,11 +60,11 @@ export function Plano() {
         <button className="btn danger" onClick={delPlan}><Icon name="trash" /><span className="sr-only">Excluir plano</span></button>
       </div>
       <div className="tabs" role="tablist">
-        {([['ciclo', 'Ciclo de estudos'], ['disciplinas', 'Disciplinas'], ['metas', 'Metas']] as const).map(([id, l]) => (
+        {([['preedital', 'Pré-edital'], ['ciclo', 'Ciclo de estudos'], ['disciplinas', 'Disciplinas'], ['metas', 'Metas']] as const).map(([id, l]) => (
           <button key={id} role="tab" className={tab === id ? 'on' : ''} aria-selected={tab === id} onClick={() => setTab(id)}>{l}</button>
         ))}
       </div>
-      {tab === 'ciclo' ? <Ciclo plan={plan} /> : tab === 'disciplinas' ? <Disciplinas plan={plan} /> : <Metas key={Store.me.id} />}
+      {tab === 'preedital' ? <PreEdital key={plan.id} /> : tab === 'ciclo' ? <Ciclo plan={plan} /> : tab === 'disciplinas' ? <Disciplinas plan={plan} /> : <Metas key={Store.me.id} />}
     </>
   );
 }
