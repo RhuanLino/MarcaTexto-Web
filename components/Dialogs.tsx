@@ -426,7 +426,7 @@ function SubjectModal({ sub, onDone, onClose }: { sub: Subject | null; onDone?: 
           if (sub) { Store.updateSubject(sub.id, { name: f.name.trim(), weight: Number(f.weight) || 1, difficulty: Number(f.difficulty) || 2, color: f.color }); res = sub; }
           else {
             res = Store.addSubject(Store.d.activePlanId!, { name: f.name, weight: Number(f.weight), difficulty: Number(f.difficulty), color: f.color }, true);
-            if (f.topics.trim()) res.topics = Store.parseTopics(f.topics, true);
+            if (f.topics.trim()) res.topics = Store.parseTopics(f.topics);
             Store.commit();
           }
           toast(sub ? 'Disciplina atualizada.' : 'Disciplina adicionada.', 'ok');

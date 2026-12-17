@@ -13,6 +13,7 @@ import { useDialogs } from '../Dialogs';
 import { Icon } from '../Icon';
 import { Donut } from '../charts';
 import { SubjectDot } from '../ui';
+import { GripIcon, useReorder } from '../Reorder';
 import { CycleCountsModal, CycleSummary, GenerateCycleModal, blockTitle } from '../CycleDialogs';
 import { NoPlan, NoSubjects } from './NoPlan';
 import { PreEdital } from './PreEdital';
@@ -75,7 +76,7 @@ type CycleModal = { kind: 'generate'; reassess?: boolean } | { kind: 'counts' } 
 function Ciclo({ plan }: { plan: Plan }) {
   const dialogs = useDialogs();
   const [modal, setModal] = useState<CycleModal>(null);
-  const [drag, setDrag] = useState<{ from: number; over: number } | null>(null);
+  const reorder = useReorder((_, from, to) => Store.reorderCycle(plan.id, from, to));
   const subs = Store.subjects();
   if (!subs.length) return <NoSubjects />;
 
@@ -87,7 +88,6 @@ function Ciclo({ plan }: { plan: Plan }) {
   const remove = async (id: string) => {
     if (await dialogs.confirm('Remover este bloco da sequência?')) Store.removeCycleItem(plan.id, id);
   };
-  const drop = () => { if (drag) Store.reorderCycle(plan.id, drag.from, drag.over); setDrag(null); };
 
   const bySub: Record<string, number> = {};
   st.items.forEach((it) => { const k = it.kind === 'review' ? 'review' : it.subjectId; bySub[k] = (bySub[k] || 0) + 1; });
@@ -103,24 +103,17 @@ function Ciclo({ plan }: { plan: Plan }) {
         </div>
         <p className="muted small" style={{ marginTop: -6 }}>
           Uma fila fixa e circular. Sempre que for estudar, faça o próximo bloco pendente. Faltou um dia? Nada atrasa: você retoma de onde parou.
-          Arraste os blocos para mudar a ordem.
+          Arraste pelos pontinhos à esquerda para mudar a ordem.
         </p>
         {st.items.length ? (
           <div className="cycle-list">
             {st.items.map((it, i) => {
               const s = Store.subject(it.subjectId);
               const current = i === st.currentIndex;
-              const over = drag && drag.over === i && drag.from !== i;
+              const { cls, ...drop } = reorder.item('cycle', i);
               return (
-                <div
-                  key={it.id}
-                  className={'cycle-item' + (current ? ' current' : '') + (it.complete ? ' done' : '') + (over ? ' drop-target' : '') + (drag?.from === i ? ' dragging' : '')}
-                  draggable
-                  onDragStart={(e) => { e.dataTransfer.effectAllowed = 'move'; setDrag({ from: i, over: i }); }}
-                  onDragOver={(e) => { e.preventDefault(); if (drag && drag.over !== i) setDrag({ ...drag, over: i }); }}
-                  onDrop={(e) => { e.preventDefault(); drop(); }}
-                  onDragEnd={() => setDrag(null)}
-                >
+                <div key={it.id} className={'cycle-item' + (current ? ' current' : '') + (it.complete ? ' done' : '') + cls} {...drop}>
+                  <button {...reorder.handle('cycle', i, st.items.length)} className="grip outside"><GripIcon /></button>
                   <span className="n">{i + 1}</span>
                   <div className="row" style={{ gap: 8 }}>
                     {it.kind === 'review' ? <i className="dot" style={{ background: 'var(--muted)' }} /> : <SubjectDot s={s} />}
@@ -132,8 +125,6 @@ function Ciclo({ plan }: { plan: Plan }) {
                   </div>
                   <div className="row" style={{ gap: 4 }}>
                     {current && <Link className="btn sm mark" href="/estudar"><Icon name="play" /><span className="sr-only">Estudar</span></Link>}
-                    <button className="btn sm ghost" aria-label="Subir" onClick={() => Store.moveCycleItem(plan.id, it.id, -1)}>▲</button>
-                    <button className="btn sm ghost" aria-label="Descer" onClick={() => Store.moveCycleItem(plan.id, it.id, 1)}>▼</button>
                     <button className="btn sm ghost" aria-label="Remover" onClick={() => remove(it.id)}><Icon name="trash" /></button>
                   </div>
                 </div>
@@ -194,6 +185,7 @@ function Ciclo({ plan }: { plan: Plan }) {
 function Disciplinas({ plan }: { plan: Plan }) {
   const dialogs = useDialogs();
   const subs = Store.subjects();
+  const reorder = useReorder((_, from, to) => Store.reorderSubjects(from, to, plan.id));
   const addSub = <button className="btn primary" onClick={() => dialogs.openSubject()}><Icon name="plus" />Nova disciplina</button>;
 
   if (!subs.length) {
@@ -220,13 +212,15 @@ function Disciplinas({ plan }: { plan: Plan }) {
       </div>
       <div className="table-wrap">
         <table className="table">
-          <thead><tr><th>Disciplina</th><th className="c">Peso</th><th className="c">Dificuldade</th><th className="c">Tópicos</th><th>Edital</th><th className="r">Tempo</th><th className="r">Questões</th><th className="r">Acertos</th><th /></tr></thead>
+          <thead><tr><th className="grip-cell" aria-label="Mover" /><th>Disciplina</th><th className="c">Peso</th><th className="c">Dificuldade</th><th className="c">Tópicos</th><th>Edital</th><th className="r">Tempo</th><th className="r">Questões</th><th className="r">Acertos</th><th /></tr></thead>
           <tbody>
-            {subs.map((s) => {
+            {subs.map((s, i) => {
               const t = Store.totals(Store.sessions({ subjectId: s.id }));
               const p = Store.subjectProgress(s);
+              const { cls, ...drop } = reorder.item('subjects', i);
               return (
-                <tr key={s.id}>
+                <tr key={s.id} className={cls.trim() || undefined} {...drop}>
+                  <td className="grip-cell"><button {...reorder.handle('subjects', i, subs.length)}><GripIcon /></button></td>
                   <td><div className="row" style={{ gap: 8, flexWrap: 'nowrap' }}><SubjectDot s={s} /><strong>{s.name}</strong></div></td>
                   <td className="c num">{s.weight}</td>
                   <td className="c num">{s.difficulty ?? 2}</td>
@@ -240,8 +234,6 @@ function Disciplinas({ plan }: { plan: Plan }) {
                     {t.accuracy === null ? <span className="muted">–</span> : <span className={'acc ' + (t.accuracy >= 80 ? 'ok' : t.accuracy >= 60 ? 'warn' : 'bad')}>{t.accuracy}%</span>}
                   </td>
                   <td className="r nowrap">
-                    <button className="btn sm ghost" aria-label="Subir" onClick={() => Store.moveSubject(s.id, -1)}>▲</button>
-                    <button className="btn sm ghost" aria-label="Descer" onClick={() => Store.moveSubject(s.id, 1)}>▼</button>
                     <button className="btn sm ghost" aria-label="Editar" onClick={() => dialogs.openSubject(s)}><Icon name="edit" /></button>
                     <button className="btn sm ghost" aria-label="Excluir" onClick={() => del(s.id, s.name)}><Icon name="trash" /></button>
                   </td>

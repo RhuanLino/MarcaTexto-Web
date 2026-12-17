@@ -11,6 +11,7 @@ import type { Subject, Topic } from '@/lib/types';
 import { useDialogs } from '../Dialogs';
 import { Icon } from '../Icon';
 import { Modal, SubjectDot } from '../ui';
+import { GripIcon, useReorder } from '../Reorder';
 import { NoPlan } from './NoPlan';
 
 type Status = 'todos' | 'pendentes' | 'estudados';
@@ -36,6 +37,7 @@ export function Edital() {
   const [modal, setModal] = useState<ModalState>(null);
   const dq = useDeferredValue(q).trim().toLowerCase();
   useEffect(() => { memo.open = open; memo.q = q; memo.status = status; }, [open, q, status]);
+  const reorder = useReorder((subjectId, from, to) => Store.reorderTopics(subjectId, from, to));
 
   if (!Store.loaded || !Store.me) return null;
   const plan = Store.plan();
@@ -129,13 +131,16 @@ export function Edital() {
               {topics.length ? (
                 <div style={{ overflowX: 'auto' }}>
                   <table className="table edital-table">
-                    <thead><tr><th>Tópico</th><th className="c">Teoria</th><th className="c">Revisão</th><th className="c">Questões</th><th className="r">Desempenho</th><th className="r">Tempo</th><th>Último estudo</th><th /></tr></thead>
+                    <thead><tr>{!filtered && <th className="grip-cell" aria-label="Mover" />}<th>Tópico</th><th className="c">Teoria</th><th className="c">Revisão</th><th className="c">Questões</th><th className="r">Desempenho</th><th className="r">Tempo</th><th>Último estudo</th><th /></tr></thead>
                     <tbody>
-                      {topics.map((t) => {
+                      {topics.map((t, i) => {
                         const ts = Store.topicStats(s.id, t.id);
                         const last = Store.topicLastDate(s.id, t.id);
+                        const { cls, ...drop } = reorder.item(s.id, i);
                         return (
-                          <tr key={t.id} className={'lvl-' + t.level + (t.teoria ? ' is-done' : '')}>
+                          <tr key={t.id} className={'lvl-' + t.level + (t.teoria ? ' is-done' : '') + cls} {...drop}>
+                            {/* com busca ou filtro a ordem fica escondida, então não dá para arrastar */}
+                            {!filtered && <td className="grip-cell"><button {...reorder.handle(s.id, i, topics.length)}><GripIcon /></button></td>}
                             <td className="topic">
                               <span className="t">{t.num && <><span className="muted num">{t.num}</span> </>}{t.name}</span>
                               {t.notes && <span className="muted small">{t.notes}</span>}
@@ -153,10 +158,6 @@ export function Edital() {
                             <td className="r nowrap">
                               <button className="btn sm ghost" title="Estudar com cronômetro" aria-label="Estudar" onClick={() => dialogs.openStart({ subjectId: s.id, topicId: t.id })}><Icon name="play" /></button>
                               <button className="btn sm ghost" title="Registrar estudo" aria-label="Registrar estudo" onClick={() => dialogs.openSession({ subjectId: s.id, topicId: t.id })}><Icon name="plus" /></button>
-                              {!filtered && <>
-                                <button className="btn sm ghost" title="Subir tópico" aria-label="Subir tópico" onClick={() => Store.moveTopic(s.id, t.id, -1)}>▲</button>
-                                <button className="btn sm ghost" title="Descer tópico" aria-label="Descer tópico" onClick={() => Store.moveTopic(s.id, t.id, 1)}>▼</button>
-                              </>}
                               <button className="btn sm ghost" title="Editar tópico" aria-label="Editar tópico" onClick={() => setModal({ kind: 'topic', sub: s, topic: t })}><Icon name="edit" /></button>
                               <button className="btn sm ghost" title="Excluir tópico" aria-label="Excluir tópico" onClick={() => delTopic(s, t)}><Icon name="trash" /></button>
                             </td>
@@ -225,8 +226,7 @@ function TopicModal({ topic: t, onClose }: { topic: Topic; onClose: () => void }
 /* ---------- adicionar tópicos em uma disciplina ---------- */
 function AddTopicsModal({ sub, onClose, onAdded }: { sub: Subject; onClose: () => void; onAdded: () => void }) {
   const [text, setText] = useState('');
-  const [split, setSplit] = useState(true);
-  const count = Store.parseTopics(text, split).length;
+  const count = Store.parseTopics(text).length;
   return (
     <Modal
       title={'Adicionar tópicos em ' + sub.name}
@@ -234,7 +234,7 @@ function AddTopicsModal({ sub, onClose, onAdded }: { sub: Subject; onClose: () =
       onClose={onClose}
       actions={[{ label: 'Cancelar' }, {
         label: 'Adicionar', cls: 'primary', onClick: () => {
-          const list = Store.parseTopics(text, split);
+          const list = Store.parseTopics(text);
           if (!list.length) { toast('Cole pelo menos um tópico.', 'bad'); return false; }
           sub.topics.push(...list);
           Store.commit();
@@ -243,32 +243,42 @@ function AddTopicsModal({ sub, onClose, onAdded }: { sub: Subject; onClose: () =
         },
       }]}
     >
-      <p className="muted" style={{ marginTop: 0 }}>Cole um tópico por linha. A numeração (1, 1.1, 1.1.1) define o nível de cada um.</p>
+      <p className="muted" style={{ marginTop: 0 }}>Cole os tópicos como estão no edital: um por linha ou todos no mesmo parágrafo. A numeração (1, 1.1, 1.1.1) define o nível de cada um.</p>
       <textarea className="input" rows={12} value={text} onChange={(e) => setText(e.target.value)}
         placeholder={'1 Princípios fundamentais\n2 Direitos e garantias fundamentais\n2.1 Direitos individuais e coletivos'} />
-      <label className="check" style={{ marginTop: 10 }}>
-        <input type="checkbox" checked={split} onChange={(e) => setSplit(e.target.checked)} /> Separar tópicos que estão no mesmo parágrafo (ex.: &quot;1 Tal. 2 Outro. 3 ...&quot;)
-      </label>
       <p className="small muted">{U.plural(count, 'tópico encontrado', 'tópicos encontrados')}</p>
     </Modal>
   );
 }
 
 /* ---------- colar o conteúdo programático inteiro ---------- */
-const EXAMPLE = '# Língua Portuguesa\n1 Compreensão e interpretação de textos. 2 Tipologia textual. 3 Ortografia oficial.\n# Direito Administrativo\n1 Princípios da administração pública\n2 Atos administrativos\n2.1 Conceito e requisitos\n2.2 Atributos';
+const EXAMPLE = `CONHECIMENTOS BÁSICOS
+LÍNGUA PORTUGUESA: 1 Compreensão e interpretação de textos. 2 Tipologia textual. 3 Ortografia oficial. 4 Coesão textual. 4.1 Emprego de elementos de referenciação. 4.2 Emprego de tempos e modos verbais.
+RACIOCÍNIO LÓGICO: 1 Estruturas lógicas. 2 Lógica de argumentação. 3 Lógica sentencial.
+Direito Administrativo
+1. Princípios da administração pública.
+2. Atos administrativos.
+2.1. Conceito e requisitos.
+2.2. Atributos.`;
 
 function ImportModal({ onClose, onImported }: { onClose: () => void; onImported: (ids: string[]) => void }) {
   const [text, setText] = useState('');
-  const [split, setSplit] = useState(true);
   const [merge, setMerge] = useState(true);
-  const blocks = Store.parseFullEdital(text, split);
+  // ajustes na prévia, por posição: nome trocado ou disciplina deixada de fora
+  const [names, setNames] = useState<Record<number, string>>({});
+  const [skip, setSkip] = useState<Set<number>>(new Set());
+  const parsed = Store.parseFullEdital(text);
+  const blocks = parsed.map((b, i) => ({ ...b, name: (names[i] ?? b.name).trim() || b.name, on: !skip.has(i) }));
+  const chosen = blocks.filter((b) => b.on);
+  const existing = (name: string) => (merge ? Store.subjects().find((s) => U.slug(s.name) === U.slug(name)) : undefined);
+  const changeText = (t: string) => { setText(t); setNames({}); setSkip(new Set()); };
 
   const doImport = () => {
-    if (!blocks.length) { toast('Cole o texto do edital primeiro.', 'bad'); return false; }
+    if (!chosen.length) { toast('Cole o texto do edital primeiro.', 'bad'); return false; }
     let nt = 0;
     const ids: string[] = [];
-    blocks.forEach((b) => {
-      let sub = merge ? Store.subjects().find((s) => U.slug(s.name) === U.slug(b.name)) : undefined;
+    chosen.forEach((b) => {
+      let sub = existing(b.name);
       if (!sub) sub = Store.addSubject(Store.d.activePlanId!, { name: b.name }, true);
       sub.topics.push(...b.topics);
       nt += b.topics.length;
@@ -276,7 +286,7 @@ function ImportModal({ onClose, onImported }: { onClose: () => void; onImported:
     });
     Store.commit();
     onImported(ids);
-    toast('Importado: ' + U.plural(blocks.length, 'disciplina', 'disciplinas') + ' e ' + U.plural(nt, 'tópico', 'tópicos') + '.', 'ok');
+    toast('Importado: ' + U.plural(chosen.length, 'disciplina', 'disciplinas') + ' e ' + U.plural(nt, 'tópico', 'tópicos') + '.', 'ok');
   };
 
   return (
@@ -285,29 +295,33 @@ function ImportModal({ onClose, onImported }: { onClose: () => void; onImported:
       size="xl"
       onClose={onClose}
       actions={[
-        { label: 'Usar exemplo', left: true, onClick: () => { setText(EXAMPLE); return false; } },
+        { label: 'Usar exemplo', left: true, onClick: () => { changeText(EXAMPLE); return false; } },
         { label: 'Cancelar' },
-        { label: 'Importar', cls: 'primary', onClick: doImport },
+        { label: chosen.length ? 'Importar ' + U.plural(chosen.length, 'disciplina', 'disciplinas') : 'Importar', cls: 'primary', onClick: doImport },
       ]}
     >
       <p style={{ marginTop: 0 }}>
-        Copie o conteúdo programático do PDF do edital e cole abaixo. Coloque <strong>#</strong> antes do nome de cada disciplina,
-        numa linha própria. Os tópicos podem vir um por linha ou todos no mesmo parágrafo.
+        Copie o conteúdo programático do PDF e cole como está. As disciplinas são reconhecidas pelo título
+        (<strong>EM MAIÚSCULAS</strong>, <strong>NOME:</strong> no meio do texto ou uma linha seguida de &quot;1 ...&quot;) e os tópicos pela numeração (1, 2, 2.1...).
+        Se alguma disciplina não for reconhecida, escreva <strong>#</strong> antes do nome dela.
       </p>
       <div className="grid cols-2">
         <div className="field">
           <span>Texto do edital</span>
-          <textarea className="input" rows={16} value={text} placeholder={EXAMPLE} onChange={(e) => setText(e.target.value)} />
-          <label className="check" style={{ marginTop: 8 }}><input type="checkbox" checked={split} onChange={(e) => setSplit(e.target.checked)} /> Separar tópicos no mesmo parágrafo</label>
-          <label className="check"><input type="checkbox" checked={merge} onChange={(e) => setMerge(e.target.checked)} /> Juntar com disciplinas que já existem (pelo nome)</label>
+          <textarea className="input" rows={18} value={text} placeholder={EXAMPLE} onChange={(e) => changeText(e.target.value)} />
+          <label className="check" style={{ marginTop: 8 }}><input type="checkbox" checked={merge} onChange={(e) => setMerge(e.target.checked)} /> Juntar com disciplinas que já existem (pelo nome)</label>
         </div>
         <div className="field">
-          <span>Prévia</span>
-          <div className="theme-box" style={{ maxHeight: 380, minHeight: 300, whiteSpace: 'normal' }}>
+          <span>Prévia {parsed.length > 0 && <span className="muted small">({U.plural(chosen.length, 'disciplina', 'disciplinas')}, {U.plural(U.sum(chosen, (b) => b.topics.length), 'tópico', 'tópicos')}). Corrija os nomes aqui.</span>}</span>
+          <div className="theme-box" style={{ maxHeight: 420, minHeight: 300, whiteSpace: 'normal' }}>
             {blocks.length ? blocks.map((b, i) => (
-              <div key={i} style={{ marginBottom: 10 }}>
-                <strong>{b.name}</strong> <span className="muted small">({b.topics.length})</span>
-                <ul style={{ margin: '4px 0 0', paddingLeft: 18 }}>
+              <div key={i} style={{ marginBottom: 12, opacity: b.on ? 1 : 0.45 }}>
+                <div className="row" style={{ gap: 6, flexWrap: 'nowrap' }}>
+                  <input type="checkbox" checked={b.on} aria-label={'Importar ' + b.name} onChange={(e) => { const n = new Set(skip); if (e.target.checked) n.delete(i); else n.add(i); setSkip(n); }} />
+                  <input className="input" style={{ fontWeight: 700, padding: '4px 8px' }} value={names[i] ?? parsed[i].name} aria-label="Nome da disciplina" onChange={(e) => setNames({ ...names, [i]: e.target.value })} />
+                  <span className="muted small nowrap">{U.plural(b.topics.length, 'tópico', 'tópicos')}{b.on && existing(b.name) ? ', junta com a existente' : ''}</span>
+                </div>
+                <ul style={{ margin: '4px 0 0', paddingLeft: 30 }}>
                   {b.topics.slice(0, 40).map((t) => <li key={t.id} style={{ marginLeft: (t.level - 1) * 14 }}>{(t.num ? t.num + ' ' : '') + t.name}</li>)}
                   {b.topics.length > 40 && <li className="muted">…</li>}
                 </ul>
