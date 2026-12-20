@@ -11,6 +11,7 @@ import * as U from '@/lib/utils';
 import type { Plan, Profile, Session, Subject } from '@/lib/types';
 import { Timer, type TimerMode } from '@/lib/timer';
 import { Icon } from './Icon';
+import { pendingSteps } from '@/lib/roteiro';
 import { EmojiPick, Modal, Swatches, subjectName } from './ui';
 
 export interface SessionOpts {
@@ -269,6 +270,7 @@ function SessionModal({ opts, onClose }: { opts: SessionOpts; onClose: () => voi
         {!editing && (
           <div className="full stack" style={{ gap: 8 }}>
             {f.topicId && <label className="check"><input type="checkbox" checked={f.markTopic} onChange={(e) => set({ markTopic: e.target.checked })} /> Marcar o tópico no edital conforme o tipo de estudo</label>}
+            {pendingSteps(sub?.topics.find((t) => t.id === f.topicId)).length > 0 && <span className="muted small">Este tópico tem roteiro: a teoria só é marcada quando todas as partes forem concluídas.</span>}
             {REVIEW_TRIGGER_TYPES.includes(f.type) && !opts.reviewId && (
               <label className="check"><input type="checkbox" checked={f.createReviews} onChange={(e) => set({ createReviews: e.target.checked })} /> Agendar revisões em {s.reviewIntervals.join(', ')} dias</label>
             )}

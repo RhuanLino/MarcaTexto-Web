@@ -2,9 +2,9 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { onToast, type ToastItem } from '@/lib/toast';
-import { initials } from '@/lib/utils';
+import { diffDays, initials, today } from '@/lib/utils';
 import { EMOJIS, Store } from '@/lib/store';
-import type { Profile, Subject } from '@/lib/types';
+import type { Profile, Review, Subject } from '@/lib/types';
 import { Icon } from './Icon';
 
 /* ---------- pequenos componentes ---------- */
@@ -22,6 +22,18 @@ export const topicName = (sid: string, tid: string) => {
   const t = tid ? Store.topic(sid, tid) : null;
   return t ? (t.num ? t.num + ' ' : '') + t.name : '';
 };
+
+/* aviso depois de concluir uma revisão do ciclo */
+export function nextReviewMsg(next: Review | null | undefined) {
+  if (!next) return 'Revisão concluída.';
+  const days = diffDays(today(), next.dueDate);
+  return 'Revisão concluída. Próxima ' + (days <= 1 ? 'amanhã' : 'em ' + days + ' dias') + ', conforme seus acertos.';
+}
+
+/* linha com as partes do roteiro cobertas por uma revisão */
+export function ReviewParts({ parts }: { parts?: string[] }) {
+  return parts?.length ? <div className="meta">Revisar: {parts.join(' · ')}</div> : null;
+}
 
 export function Swatches({ value, colors, onChange }: { value: string; colors: string[]; onChange: (c: string) => void }) {
   return (

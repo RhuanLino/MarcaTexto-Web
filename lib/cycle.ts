@@ -7,14 +7,14 @@
    - a sequência intercala as disciplinas, evita repetição e afins lado a lado
    - a fila é circular: o próximo bloco é o primeiro pendente */
 
+import { pendingSteps } from './roteiro';
 import type { CycleConfig, CycleItem, Subject, Topic } from './types';
 
 export const REVIEW = 'review'; // marcador dos blocos de Revisão/Questões na sequência
-export const CYCLE_REVIEW_INTERVALS = [0, 7, 30]; // 0 = já no próximo bloco de revisão
 
 export const DEFAULT_CYCLE_CONFIG: CycleConfig = {
   blockMinutes: 60,
-  mode: 'score',
+  mode: 'week',
   totalHours: 36,
   reviewPct: 15,
   finalStretch: false,
@@ -56,12 +56,14 @@ export function distributeBlocks(items: { id: string; score: number }[], total: 
   return out;
 }
 
-/* Quantidade de blocos por disciplina e de revisão, conforme a configuração */
-export function computeCounts(ratings: SubjectRating[], cfg: CycleConfig): { counts: Record<string, number>; review: number } {
+/* Quantidade de blocos por disciplina e de revisão, conforme a configuração.
+   weeklyMinutes: meta semanal, usada no modo week (a volta cabe em uma semana) */
+export function computeCounts(ratings: SubjectRating[], cfg: CycleConfig, weeklyMinutes = 0): { counts: Record<string, number>; review: number } {
   const pct = effectiveReviewPct(cfg);
   if (!ratings.length) return { counts: {}, review: 0 };
-  if (cfg.mode === 'hours') {
-    const totalBlocks = Math.max(ratings.length, Math.round((cfg.totalHours * 60) / Math.max(5, cfg.blockMinutes)));
+  const hours = cfg.mode === 'week' && weeklyMinutes > 0 ? weeklyMinutes / 60 : cfg.mode === 'hours' || cfg.mode === 'week' ? cfg.totalHours : 0;
+  if (hours > 0) {
+    const totalBlocks = Math.max(ratings.length, Math.round((hours * 60) / Math.max(5, cfg.blockMinutes)));
     const review = Math.min(totalBlocks - ratings.length, pct > 0 ? Math.max(1, Math.round((totalBlocks * pct) / 100)) : 0);
     return { counts: distributeBlocks(ratings.map((r) => ({ id: r.id, score: subjectScore(r) })), totalBlocks - review), review: Math.max(0, review) };
   }
@@ -176,6 +178,67 @@ export function countsFromItems(items: CycleItem[]) {
     else counts[it.subjectId] = (counts[it.subjectId] || 0) + 1;
   });
   return { counts, review };
+}
+
+/* ---------- ritmo e voltas ----------
+   A ciência não fala em "tamanho de ciclo", e sim no intervalo até rever a matéria.
+   Por isso o que se mede aqui é de quantos em quantos dias cada disciplina volta. */
+export const MAX_SUBJECT_GAP_DAYS = 7;
+
+export function cycleRhythm(counts: Record<string, number>, review: number, blockMinutes: number, weeklyMinutes: number) {
+  const blocks = Object.values(counts).reduce((s, n) => s + n, 0) + review;
+  if (weeklyMinutes <= 0 || blocks <= 0) return null;
+  const daysPerLoop = (blocks * blockMinutes) / (weeklyMinutes / 7);
+  const gaps: Record<string, number> = {};
+  Object.entries(counts).forEach(([id, n]) => { if (n > 0) gaps[id] = daysPerLoop / n; });
+  const slow = Object.keys(gaps).filter((id) => gaps[id] > MAX_SUBJECT_GAP_DAYS);
+  return { daysPerLoop, gaps, slow };
+}
+
+/* Voltas para terminar a teoria: cada parte pendente do roteiro (ou o tópico, sem roteiro) leva um bloco */
+export function pendingUnits(sub: Pick<Subject, 'topics'>) {
+  return sub.topics.filter((t) => !t.teoria).reduce((s, t) => s + (pendingSteps(t).length || 1), 0);
+}
+export function cyclesToFinish(sub: Pick<Subject, 'topics'>, blocksPerLoop: number) {
+  const units = pendingUnits(sub);
+  if (!units) return 0;
+  return blocksPerLoop > 0 ? units / blocksPerLoop : Infinity;
+}
+/* parcela das voltas até a prova reservada para revisão e questões no fim */
+export const FINAL_REVIEW_SHARE = 0.25;
+
+/* ---------- revisão espaçada adaptativa ----------
+   Primeira revisão no dia seguinte; depois o intervalo cresce com acertos altos,
+   repete com acertos médios e volta a 1 dia com acertos baixos. O teto de ~20%
+   do tempo até a prova segue Cepeda et al. (2008). null = não agendar. */
+export const REVIEW_LADDER = [1, 3, 7, 16, 40, 90];
+export const REVIEW_MAX_DAYS = 180;
+export const REVIEW_EXAM_SHARE = 0.2;
+
+export function nextReviewInterval(prev: number, accuracy: number | null, daysToExam: number | null = null): number | null {
+  let n: number;
+  if (prev <= 0 || (accuracy !== null && accuracy < 0.6)) n = 1;
+  else if (accuracy !== null && accuracy < 0.85) n = prev;
+  else n = REVIEW_LADDER.find((x) => x > prev) ?? Math.round(prev * 2.5);
+  if (n > REVIEW_MAX_DAYS) return null;
+  if (daysToExam !== null) {
+    n = Math.min(n, Math.max(1, Math.round(daysToExam * REVIEW_EXAM_SHARE)));
+    if (n >= daysToExam) return null; // revisão no dia da prova ou depois não serve
+  }
+  return n;
+}
+
+/* Fila de revisão: mantém a ordem (mais atrasadas primeiro), mas evita a mesma
+   disciplina duas vezes seguidas quando há outra esperando */
+export function interleaveBySubject<T extends { subjectId: string }>(list: T[]): T[] {
+  const left = list.slice();
+  const out: T[] = [];
+  while (left.length) {
+    const prev = out[out.length - 1]?.subjectId;
+    const i = Math.max(0, left.findIndex((x) => x.subjectId !== prev));
+    out.push(left.splice(i, 1)[0]);
+  }
+  return out;
 }
 
 /* ---------- execução ---------- */

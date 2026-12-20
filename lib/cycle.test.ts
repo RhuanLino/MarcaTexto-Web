@@ -12,7 +12,7 @@ const EXAMPLE = [
   { id: 'leg', weight: 2, difficulty: 1 }, // 2
 ];
 const RELATED = { const: ['adm'] };
-const cfg = (patch: Partial<CycleConfig> = {}): CycleConfig => ({ ...C.DEFAULT_CYCLE_CONFIG, ...patch });
+const cfg = (patch: Partial<CycleConfig> = {}): CycleConfig => ({ ...C.DEFAULT_CYCLE_CONFIG, mode: 'score', ...patch });
 
 const count = (seq: string[]) => seq.reduce<Record<string, number>>((m, x) => ((m[x] = (m[x] || 0) + 1), m), {});
 const neighbours = (seq: string[]) => seq.map((x, i) => [x, seq[(i + 1) % seq.length]] as const);
@@ -125,5 +125,69 @@ describe('ponteiro de tópicos', () => {
     expect(C.topicPointer({ topics: [t('1', true), t('2', false), t('3', false)] })?.id).toBe('2');
     expect(C.topicPointer({ topics: [t('1', true)] })).toBeNull();
     expect(C.topicPointer(null)).toBeNull();
+  });
+});
+
+describe('ritmo do ciclo e voltas', () => {
+  it('modo semana: o total de blocos cabe na meta semanal', () => {
+    const { counts, review } = C.computeCounts(EXAMPLE, cfg({ mode: 'week', blockMinutes: 60 }), 15 * 60);
+    expect(Object.values(counts).reduce((s, n) => s + n, 0) + review).toBe(15);
+    Object.values(counts).forEach((n) => expect(n).toBeGreaterThanOrEqual(1));
+    // sem meta semanal, usa o total de horas
+    const alt = C.computeCounts(EXAMPLE, cfg({ mode: 'week', totalHours: 10, blockMinutes: 60 }), 0);
+    expect(Object.values(alt.counts).reduce((s, n) => s + n, 0) + alt.review).toBe(10);
+  });
+
+  it('dias por volta e disciplinas que demoram mais de uma semana para voltar', () => {
+    const r = C.cycleRhythm({ a: 6, b: 1 }, 1, 60, 8 * 60)!; // 8 blocos de 1 h com 8 h/semana
+    expect(r.daysPerLoop).toBe(7);
+    expect(r.gaps.a).toBeCloseTo(7 / 6);
+    expect(r.slow).toEqual([]);
+    const big = C.cycleRhythm({ a: 30, b: 1 }, 5, 60, 15 * 60)!; // 36 h de ciclo com 15 h/semana
+    expect(big.daysPerLoop).toBeCloseTo(16.8);
+    expect(big.slow).toEqual(['b']);
+    expect(C.cycleRhythm({ a: 1 }, 0, 60, 0)).toBeNull();
+  });
+
+  it('voltas para terminar a teoria contam as partes do roteiro', () => {
+    const t = (teoria: boolean, steps?: boolean[]) => ({ id: '', num: '', name: '', level: 1, teoria, revisao: false, questoes: false, notes: '', steps: steps?.map((done, i) => ({ id: String(i), name: 'p' + i, done })) });
+    const sub = { topics: [t(true), t(false), t(false, [true, false, false])] };
+    expect(C.pendingUnits(sub)).toBe(3); // 1 tópico sem roteiro + 2 partes pendentes
+    expect(C.cyclesToFinish(sub, 2)).toBe(1.5);
+    expect(C.cyclesToFinish({ topics: [t(true)] }, 2)).toBe(0);
+    expect(C.cyclesToFinish(sub, 0)).toBe(Infinity);
+  });
+});
+
+describe('revisão adaptativa', () => {
+  it('primeira revisão no dia seguinte', () => {
+    expect(C.nextReviewInterval(0, null)).toBe(1);
+  });
+
+  it('acertos altos alongam, médios repetem, baixos voltam a 1 dia', () => {
+    expect(C.nextReviewInterval(1, 0.9)).toBe(3);
+    expect(C.nextReviewInterval(3, 0.85)).toBe(7);
+    expect(C.nextReviewInterval(7, 0.7)).toBe(7);
+    expect(C.nextReviewInterval(16, 0.3)).toBe(1);
+    expect(C.nextReviewInterval(40, 1)).toBe(90);
+  });
+
+  it('sem questões, segue a progressão; acaba depois de ~6 meses', () => {
+    expect(C.nextReviewInterval(7, null)).toBe(16);
+    expect(C.nextReviewInterval(90, null)).toBeNull(); // 225 dias passa do limite
+  });
+
+  it('teto de ~20% dos dias até a prova e nada no dia da prova', () => {
+    expect(C.nextReviewInterval(7, 0.9, 10)).toBe(2);
+    expect(C.nextReviewInterval(1, 0.9, 100)).toBe(3);
+    expect(C.nextReviewInterval(0, null, 1)).toBeNull();
+    expect(C.nextReviewInterval(0, null, 0)).toBeNull();
+    expect(C.nextReviewInterval(0, null, 3)).toBe(1);
+  });
+
+  it('a fila alterna disciplinas sem perder a ordem de atraso', () => {
+    const q = ['a', 'a', 'a', 'b', 'c'].map((subjectId, i) => ({ subjectId, i }));
+    expect(C.interleaveBySubject(q).map((x) => x.subjectId)).toEqual(['a', 'b', 'a', 'c', 'a']);
+    expect(C.interleaveBySubject([{ subjectId: 'a' }, { subjectId: 'a' }])).toHaveLength(2);
   });
 });

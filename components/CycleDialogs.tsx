@@ -31,13 +31,23 @@ export function GenerateCycleModal({ plan, onClose, reassess }: { plan: Plan; on
     return { ...r, [a]: add(r[a] || [], b), [b]: add(r[b] || [], a) };
   });
 
-  const preview = C.computeCounts(subs.map((s) => ({ id: s.id, ...rows[s.id] })), cfg);
+  const [weekly, setWeekly] = useState(() => Store.settings.weeklyGoalMin / 60);
+  const weeklyMin = Math.max(0, Math.round((Number(weekly) || 0) * 60));
+  const preview = C.computeCounts(subs.map((s) => ({ id: s.id, ...rows[s.id] })), cfg, weeklyMin);
   const totalBlocks = U.sum(Object.values(preview.counts)) + preview.review;
   const daysToExam = plan.examDate ? U.diffDays(U.today(), plan.examDate) : null;
+  // ritmo: de quantos em quantos dias cada disciplina volta, e quantas voltas cabem até a prova
+  const rhythm = C.cycleRhythm(preview.counts, preview.review, cfg.blockMinutes, weeklyMin);
+  const loopsToExam = rhythm && daysToExam !== null && daysToExam > 0 ? daysToExam / rhythm.daysPerLoop : null;
+  const theoryLimit = loopsToExam !== null ? loopsToExam * (1 - C.FINAL_REVIEW_SHARE) : null;
+  const toFinish = Object.fromEntries(subs.map((s) => [s.id, C.cyclesToFinish(s, preview.counts[s.id] || 0)]));
+  const late = theoryLimit !== null ? subs.filter((s) => toFinish[s.id] > theoryLimit) : [];
+  const fmtLoops = (n: number) => (n === Infinity ? '–' : n === 0 ? 'pronta' : String(Math.ceil(n)));
 
   const generate = () => {
     if (!subs.length) { toast('Cadastre as disciplinas primeiro.', 'bad'); return false; }
     subs.forEach((s) => { s.related = related[s.id] || []; });
+    Store.settings.weeklyGoalMin = weeklyMin; // o ritmo do ciclo é a meta semanal
     Store.generateCycle(plan.id, { ...cfg, blockMinutes: Math.max(5, Math.round(cfg.blockMinutes) || 60) }, rows);
     toast('Ciclo gerado com ' + U.plural(totalBlocks, 'bloco', 'blocos') + '.', 'ok');
   };
@@ -46,7 +56,9 @@ export function GenerateCycleModal({ plan, onClose, reassess }: { plan: Plan; on
     <Modal title={reassess ? 'Reavaliar e gerar o próximo ciclo' : 'Gerar ciclo de estudos'} size="xl" onClose={onClose}
       actions={[{ label: 'Cancelar' }, { label: 'Gerar ciclo', cls: 'primary', onClick: generate }]}>
       <p className="muted" style={{ marginTop: 0 }}>
-        Pontuação = peso na prova × sua dificuldade (1 a 9). Por padrão cada ponto vira um bloco. A sequência intercala as disciplinas e espalha os blocos de Revisão/Questões.
+        Pontuação = peso na prova × sua dificuldade (1 a 9).
+        {cfg.mode === 'week' ? ' Os blocos da semana são repartidos pela pontuação, para cada disciplina voltar em poucos dias.' : cfg.mode === 'hours' ? ' O total de horas é repartido pela pontuação.' : ' Cada ponto vira um bloco.'}
+        {' '}A sequência intercala as disciplinas e espalha os blocos de Revisão/Questões.
         {reassess && ' Os tópicos já estudados e o histórico são mantidos.'}
       </p>
       <div className="form-grid" style={{ marginBottom: 14 }}>
@@ -55,9 +67,13 @@ export function GenerateCycleModal({ plan, onClose, reassess }: { plan: Plan; on
         </label>
         <label className="field"><span>Quantidade de blocos</span>
           <select className="input" value={cfg.mode} onChange={(e) => setC({ mode: e.target.value as CycleConfig['mode'] })}>
-            <option value="score">Um bloco por ponto (padrão)</option>
+            <option value="week">Caber na minha semana (recomendado)</option>
+            <option value="score">Um bloco por ponto</option>
             <option value="hours">Distribuir um total de horas</option>
           </select>
+        </label>
+        <label className="field"><span>Horas de estudo por semana</span>
+          <input className="input num" type="number" min={1} step={0.5} value={weekly} onChange={(e) => setWeekly(Number(e.target.value))} />
         </label>
         {cfg.mode === 'hours' && (
           <label className="field"><span>Total de horas do ciclo</span>
@@ -79,7 +95,7 @@ export function GenerateCycleModal({ plan, onClose, reassess }: { plan: Plan; on
       </div>
       <div className="table-wrap">
         <table className="table">
-          <thead><tr><th>Disciplina</th><th className="c">Peso na prova</th><th className="c">Dificuldade</th><th className="c">Pontos</th><th className="c">Blocos</th><th>Afins</th></tr></thead>
+          <thead><tr><th>Disciplina</th><th className="c">Peso na prova</th><th className="c">Dificuldade</th><th className="c">Pontos</th><th className="c">Blocos</th><th className="c" title="De quantos em quantos dias a disciplina volta no seu ritmo">Volta a cada</th><th className="c" title="Voltas do ciclo para estudar a teoria que falta (partes do roteiro contam uma a uma)">Voltas p/ teoria</th><th>Afins</th></tr></thead>
           <tbody>
             {subs.map((s) => (
               <tr key={s.id}>
@@ -93,6 +109,8 @@ export function GenerateCycleModal({ plan, onClose, reassess }: { plan: Plan; on
                 ))}
                 <td className="c num">{C.subjectScore(rows[s.id])}</td>
                 <td className="c num"><strong>{preview.counts[s.id] || 0}</strong></td>
+                <td className="c num nowrap" style={rhythm?.slow.includes(s.id) ? { color: 'var(--bad)' } : undefined}>{rhythm?.gaps[s.id] ? '~' + U.plural(Math.round(rhythm.gaps[s.id] * 10) / 10, 'dia', 'dias') : '–'}</td>
+                <td className="c num" style={late.includes(s) ? { color: 'var(--bad)' } : undefined}>{fmtLoops(toFinish[s.id])}</td>
                 <td>
                   <details>
                     <summary className="small">{(related[s.id] || []).length ? (related[s.id] || []).map((id) => Store.subject(id)?.name).filter(Boolean).join(', ') : 'nenhuma'}</summary>
@@ -109,15 +127,27 @@ export function GenerateCycleModal({ plan, onClose, reassess }: { plan: Plan; on
             ))}
             <tr>
               <td><strong>Revisão/Questões</strong></td><td /><td /><td />
-              <td className="c num"><strong>{preview.review}</strong></td><td />
+              <td className="c num"><strong>{preview.review}</strong></td><td /><td /><td />
             </tr>
           </tbody>
         </table>
       </div>
       <p className="small" style={{ marginBottom: 0 }}>
         Total: <strong>{U.plural(totalBlocks, 'bloco', 'blocos')}</strong> de {cfg.blockMinutes} min ({U.fmtMin(totalBlocks * cfg.blockMinutes)} por ciclo).
+        {rhythm && <> No seu ritmo de {U.plural(Math.round(weeklyMin / 6) / 10, 'hora', 'horas')} por semana, uma volta leva <strong>~{U.plural(Math.round(rhythm.daysPerLoop * 10) / 10, 'dia', 'dias')}</strong>.</>}
+        {loopsToExam !== null && <> Cabem <strong>≈ {U.plural(Math.floor(loopsToExam), 'volta', 'voltas')}</strong> até a prova.</>}
         {plan.cycle.items.length > 0 && <span style={{ color: 'var(--warn)' }}> A sequência atual será substituída e a volta recomeça do primeiro bloco.</span>}
       </p>
+      {rhythm && rhythm.slow.length > 0 && (
+        <p className="small" style={{ color: 'var(--bad)', marginBottom: 0 }}>
+          {rhythm.slow.map((id) => Store.subject(id)?.name).join(', ')} só {rhythm.slow.length > 1 ? 'voltam' : 'volta'} depois de mais de {C.MAX_SUBJECT_GAP_DAYS} dias e a matéria esfria entre um bloco e outro. Dê mais blocos a {rhythm.slow.length > 1 ? 'elas' : 'ela'} ou encurte o ciclo{cfg.mode !== 'week' ? ' (o modo "Caber na minha semana" faz isso sozinho)' : ''}.
+        </p>
+      )}
+      {late.length > 0 && (
+        <p className="small" style={{ color: 'var(--bad)', marginBottom: 0 }}>
+          Neste ritmo, a teoria de {late.map((s) => s.name).join(', ')} não termina com folga: o ideal é fechar a teoria até {Math.round((1 - C.FINAL_REVIEW_SHARE) * 100)}% das voltas e deixar o resto para revisão e questões. Aumente os blocos, as horas por semana ou corte tópicos de menor custo-benefício.
+        </p>
+      )}
     </Modal>
   );
 }

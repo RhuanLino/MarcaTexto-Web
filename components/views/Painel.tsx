@@ -9,7 +9,7 @@ import * as U from '@/lib/utils';
 import { useDialogs } from '../Dialogs';
 import { Icon } from '../Icon';
 import { Bars, Donut, Heatmap } from '../charts';
-import { Avatar, SubjectDot, subjectName, topicName } from '../ui';
+import { Avatar, ReviewParts, SubjectDot, subjectName, topicName } from '../ui';
 import { NoPlan } from './NoPlan';
 
 export function Painel() {
@@ -127,6 +127,7 @@ export function Painel() {
                   <div className="grow">
                     <div className="title">{topicName(r.subjectId, r.topicId) || subjectName(r.subjectId)}</div>
                     <div className="meta">{subjectName(r.subjectId)}, {r.dueDate < today ? <span style={{ color: 'var(--bad)' }}>atrasada desde {U.fmtDateShort(r.dueDate)}</span> : 'revisão de ' + r.interval + 'd'}</div>
+                    <ReviewParts parts={r.parts} />
                   </div>
                   <button className="btn sm" onClick={() => dialogs.openStart({ subjectId: r.subjectId, topicId: r.topicId, type: 'revisao', reviewId: r.id })}>Revisar</button>
                 </li>

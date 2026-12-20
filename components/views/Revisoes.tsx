@@ -11,7 +11,7 @@ import * as U from '@/lib/utils';
 import type { Review } from '@/lib/types';
 import { SubjectSelect, TopicSelect, useDialogs } from '../Dialogs';
 import { Icon } from '../Icon';
-import { Modal, SubjectDot, subjectName, topicName } from '../ui';
+import { Modal, ReviewParts, SubjectDot, nextReviewMsg, subjectName, topicName } from '../ui';
 import { NoPlan } from './NoPlan';
 
 type Tab = 'pendentes' | 'proximas' | 'feitas';
@@ -92,13 +92,14 @@ export function Revisoes() {
                           {sess ? ', estudado em ' + U.fmtDateShort(sess.date) : ''}
                           {r.note ? ', ' + r.note : ''}
                         </div>
+                        <ReviewParts parts={r.parts} />
                       </div>
                       {r.done ? (
                         <button className="btn sm ghost" onClick={action(() => Store.undoReview(r.id))}>Desfazer</button>
                       ) : <>
                         <button className="btn sm mark" onClick={() => dialogs.openStart({ subjectId: r.subjectId, topicId: r.topicId, type: 'revisao', reviewId: r.id })}><Icon name="play" />Revisar</button>
                         <button className="btn sm" onClick={() => dialogs.openSession({ subjectId: r.subjectId, topicId: r.topicId, type: 'revisao', minutes: 30, reviewId: r.id })}>Registrar</button>
-                        <button className="btn sm ghost" title="Marcar como feita sem registrar tempo" onClick={action(() => Store.completeReview(r.id), 'Revisão concluída.')}><Icon name="check" /><span className="sr-only">Feita</span></button>
+                        <button className="btn sm ghost" title="Marcar como feita sem registrar tempo" onClick={() => toast(nextReviewMsg(Store.completeReview(r.id)), 'ok')}><Icon name="check" /><span className="sr-only">Feita</span></button>
                         <button className="btn sm ghost" title="Adiar 1 dia" onClick={action(() => Store.postponeReview(r.id, 1))}>+1d</button>
                       </>}
                       <button className="btn sm ghost" aria-label="Excluir" onClick={action(() => Store.deleteReview(r.id))}><Icon name="trash" /></button>

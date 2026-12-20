@@ -13,7 +13,9 @@ import * as C from '@/lib/cycle';
 import type { Plan, Review, Subject } from '@/lib/types';
 import { useDialogs } from '../Dialogs';
 import { Icon } from '../Icon';
-import { Modal, SubjectDot, subjectName, topicName } from '../ui';
+import { Modal, ReviewParts, SubjectDot, nextReviewMsg, subjectName, topicName } from '../ui';
+import { RoteiroModal } from '../Roteiro';
+import { pendingSteps } from '@/lib/roteiro';
 import { CycleSummaryModal, GenerateCycleModal, blockTitle } from '../CycleDialogs';
 import { NoPlan, NoSubjects } from './NoPlan';
 
@@ -45,6 +47,10 @@ export function Estudar() {
   }
 
   const block = st.items[st.currentIndex];
+  const cur = C.countsFromItems(plan.cycle.items);
+  const rhythm = C.cycleRhythm(cur.counts, cur.review, Store.cycleConfig(plan.id).blockMinutes, Store.settings.weeklyGoalMin);
+  const dte = Store.daysToExam(plan.id);
+  const loopsLeft = rhythm && dte !== null && dte > 0 ? Math.floor(dte / rhythm.daysPerLoop) : null;
   const onClosed = (res: ReturnType<typeof Store.completeCycleBlock>) => {
     if (res?.loopFinished && res.completedLoop !== null) setOpen({ kind: 'summary', loop: res.completedLoop });
     else setOpen(null);
@@ -57,6 +63,7 @@ export function Estudar() {
           <h2 className="section-title" style={{ margin: 0 }}>Estudar agora</h2>
           <div className="muted small">
             Ciclo {st.loops + 1}, bloco {st.currentIndex + 1} de {st.blocks}. {U.plural(st.loops, 'ciclo completo', 'ciclos completos')} até agora.
+            {loopsLeft !== null && <> Cabem ≈ {U.plural(loopsLeft, 'volta', 'voltas')} até a prova no seu ritmo.</>}
           </div>
         </div>
         <span className="spacer" />
@@ -118,12 +125,24 @@ function SubjectBlock({ plan, subjectId, minutes, onComplete }: { plan: Plan; su
   const s = Store.subject(subjectId);
   const ptr = C.topicPointer(s);
   const p = s ? Store.subjectProgress(s) : { done: 0, total: 0, pct: 0 };
+  const [roteiro, setRoteiro] = useState('');
+  const steps = ptr?.steps || [];
+  const [step, ...later] = pendingSteps(ptr);
   return (
     <>
       <div className="panel-head"><span className="chip mark">Agora</span><span className="muted small">Bloco de {U.fmtMin(minutes)}</span></div>
       <h2 style={{ margin: '0 0 6px', fontFamily: 'var(--font-display)', fontSize: 28 }}><SubjectDot s={s} /> {s?.name || 'Disciplina removida'}</h2>
       {ptr ? (
-        <p style={{ fontSize: 17, margin: '0 0 6px' }}>Tópico atual: <strong>{topicName(subjectId, ptr.id)}</strong></p>
+        <div style={{ marginBottom: 10 }}>
+          <p style={{ fontSize: 17, margin: '0 0 6px' }}>Tópico atual: <strong>{topicName(subjectId, ptr.id)}</strong></p>
+          {step && (
+            <>
+              <p style={{ fontSize: 20, margin: '0 0 4px' }}>Agora: <span className="chip mark" style={{ fontSize: 'inherit' }}>{step.name}</span> <span className="muted small num">parte {steps.length - later.length} de {steps.length}</span></p>
+              {later.length > 0 && <p className="muted small" style={{ margin: '0 0 4px' }}>Depois: {later.slice(0, 3).map((x) => x.name).join(' · ')}{later.length > 3 ? ' …' : ''}</p>}
+            </>
+          )}
+          <button className="btn ghost sm" onClick={() => setRoteiro(ptr.id)}><Icon name="spark" />{steps.length ? 'Editar roteiro' : 'Detalhar este tópico em partes'}</button>
+        </div>
       ) : (
         <p style={{ fontSize: 17, margin: '0 0 6px' }}>{p.total ? 'Todos os tópicos estudados. Use o bloco para revisão e questões desta disciplina.' : 'Nenhum tópico cadastrado. Cadastre os tópicos no edital.'}</p>
       )}
@@ -138,6 +157,7 @@ function SubjectBlock({ plan, subjectId, minutes, onComplete }: { plan: Plan; su
         </button>
         <button className="btn primary lg" onClick={onComplete}><Icon name="check" />Concluir bloco</button>
       </div>
+      {roteiro && <RoteiroModal subjectId={subjectId} topicId={roteiro} onClose={() => setRoteiro('')} />}
     </>
   );
 }
@@ -180,14 +200,18 @@ function ReviewQueue({ plan, subjectId, emptyText }: { plan: Plan; subjectId?: s
   }
   return (
     <>
-      <p className="muted" style={{ marginTop: 0 }}>{U.plural(queue.length, 'revisão pendente', 'revisões pendentes')}, as mais atrasadas primeiro.</p>
+      <p className="muted" style={{ marginTop: 0 }}>{U.plural(queue.length, 'revisão pendente', 'revisões pendentes')}, as mais atrasadas primeiro, alternando as disciplinas.</p>
+      <p className="small" style={{ marginTop: 0 }}><strong>Antes de abrir o material</strong>, tente lembrar o conteúdo ou resolva questões. Anote quantas fez e quantas acertou: a data da próxima revisão sai desses acertos.</p>
       <ul className="list">{queue.slice(0, 12).map((r) => <ReviewRow key={r.id} plan={plan} r={r} />)}</ul>
       {queue.length > 12 && <p className="muted small">E mais {queue.length - 12} em <Link href="/revisoes">Revisões</Link>.</p>}
     </>
   );
 }
 
-const stepLabel = (r: Review) => (r.source === 'cycle' ? (r.interval === 0 ? '1ª revisão' : 'revisão de ' + r.interval + ' dias') : 'revisão de ' + r.interval + 'd');
+const stepLabel = (r: Review) => (r.source === 'cycle'
+  ? (r.adaptive ? r.step + 'ª revisão' : r.interval === 0 ? '1ª revisão' : 'revisão de ' + r.interval + ' dias')
+  : 'revisão de ' + r.interval + 'd');
+
 
 function ReviewRow({ plan, r }: { plan: Plan; r: Review }) {
   const [qs, setQs] = useState('');
@@ -195,8 +219,7 @@ function ReviewRow({ plan, r }: { plan: Plan; r: Review }) {
   const late = U.diffDays(r.dueDate, U.today());
   const done = () => {
     const total = Math.max(0, Number(qs) || 0), right = Math.min(total, Math.max(0, Number(ok) || 0));
-    Store.completeCycleReview(plan.id, r.id, { right, wrong: total - right });
-    toast('Revisão concluída.', 'ok');
+    toast(nextReviewMsg(Store.completeCycleReview(plan.id, r.id, { right, wrong: total - right })), 'ok');
   };
   return (
     <li style={{ flexWrap: 'wrap' }}>
@@ -204,6 +227,7 @@ function ReviewRow({ plan, r }: { plan: Plan; r: Review }) {
       <div className="grow" style={{ minWidth: 180 }}>
         <div className="title">{topicName(r.subjectId, r.topicId) || r.note || subjectName(r.subjectId)}</div>
         <div className="meta">{subjectName(r.subjectId)}, {stepLabel(r)}{late > 0 && <span style={{ color: 'var(--bad)' }}>, atrasada há {U.plural(late, 'dia', 'dias')}</span>}</div>
+        <ReviewParts parts={r.parts} />
       </div>
       <input className="input num" style={{ width: 84 }} type="number" min={0} placeholder="Questões" aria-label="Questões feitas" value={qs} onChange={(e) => setQs(e.target.value)} />
       <input className="input num" style={{ width: 84 }} type="number" min={0} placeholder="Acertos" aria-label="Acertos" value={ok} onChange={(e) => setOk(e.target.value)} />
@@ -218,9 +242,13 @@ function CompleteModal({ plan, onClose, onDone }: { plan: Plan; onClose: () => v
   const block = st.items[st.currentIndex];
   const s: Subject | null = block.kind === 'subject' ? Store.subject(block.subjectId) : null;
   const ptr = C.topicPointer(s);
+  const pending = pendingSteps(ptr);
+  const [picked, setPicked] = useState(() => new Set(pending.slice(0, 1).map((x) => x.id)));
   const finish = (topicFinished: boolean) => {
-    const res = Store.completeCycleBlock(plan.id, { topicId: ptr?.id, topicFinished });
-    if (res?.topicFinished) toast('Tópico estudado. Revisões agendadas para o próximo bloco de revisão, 7 e 30 dias.', 'ok');
+    const stepIds = [...picked];
+    const res = Store.completeCycleBlock(plan.id, { topicId: ptr?.id, topicFinished, stepIds });
+    if (res?.topicFinished) toast('Tópico estudado. Primeira revisão amanhã; as seguintes acompanham seus acertos.', 'ok');
+    else if (pending.length && stepIds.length) toast(U.plural(stepIds.length, 'parte concluída', 'partes concluídas') + '. Revisão agendada.', 'ok');
     else if (!res?.loopFinished) toast('Bloco concluído. Próximo: ' + blockTitle(Store.cycleState(plan.id)!.items[Store.cycleState(plan.id)!.currentIndex]) + '.', 'ok');
     onDone(res);
     return false;
@@ -229,6 +257,22 @@ function CompleteModal({ plan, onClose, onDone }: { plan: Plan; onClose: () => v
     return (
       <Modal title="Concluir bloco" onClose={onClose} actions={[{ label: 'Cancelar' }, { label: 'Concluir e avançar', cls: 'primary', onClick: () => finish(false) }]}>
         <p style={{ margin: 0 }}>Marcar o bloco <strong>{blockTitle(block)}</strong> como feito e seguir para o próximo da fila?</p>
+      </Modal>
+    );
+  }
+  if (pending.length) {
+    const pick = (id: string, v: boolean) => { const n = new Set(picked); if (v) n.add(id); else n.delete(id); setPicked(n); };
+    return (
+      <Modal title="Concluir bloco" onClose={onClose} actions={[{ label: 'Cancelar' }, { label: 'Concluir bloco', cls: 'primary', onClick: () => finish(false) }]}>
+        <p style={{ marginTop: 0 }}>Quais partes de <strong>{topicName(block.subjectId, ptr.id)}</strong> você estudou neste bloco?</p>
+        <div style={{ maxHeight: 320, overflowY: 'auto' }}>
+          {pending.map((x) => (
+            <div key={x.id}>
+              <label className="check" style={{ padding: '4px 0' }}><input type="checkbox" checked={picked.has(x.id)} onChange={(e) => pick(x.id, e.target.checked)} /> {x.name}</label>
+            </div>
+          ))}
+        </div>
+        <p className="small muted" style={{ marginBottom: 0 }}>Se não terminou nenhuma, deixe desmarcado: a parte continua para o próximo bloco. Com todas feitas, o tópico fica estudado.</p>
       </Modal>
     );
   }

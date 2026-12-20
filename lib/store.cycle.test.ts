@@ -31,7 +31,7 @@ function setup() {
     ids[String(name)] = s.id;
   });
   Store.setRelated(ids.const, [ids.adm]);
-  Store.generateCycle(planId);
+  Store.generateCycle(planId, { mode: 'score' }); // os números abaixo usam um bloco por ponto
 }
 
 const state = () => Store.cycleState(planId)!;
@@ -163,13 +163,53 @@ describe('revisão espaçada', () => {
     return sub.topics[0];
   };
 
-  it('agenda três revisões: próximo bloco de revisão (hoje), 7 e 30 dias', () => {
+  const topicReviews = (topicId: string) => Store.reviews(planId).filter((r) => r.topicId === topicId);
+  const pendingOf = (topicId: string) => topicReviews(topicId).filter((r) => !r.done);
+
+  it('terminar o tópico agenda só a primeira revisão, para amanhã', () => {
     const t = finishFirstTopic(ids.port);
-    const revs = Store.reviews(planId).filter((r) => r.topicId === t.id).sort((a, b) => a.dueDate.localeCompare(b.dueDate));
-    expect(revs.map((r) => r.dueDate)).toEqual([U.today(), U.addDays(U.today(), 7), U.addDays(U.today(), 30)]);
-    expect(revs.every((r) => r.source === 'cycle' && !r.done)).toBe(true);
-    // a primeira já aparece na fila do próximo bloco de revisão
-    expect(Store.cycleReviewQueue(planId).map((r) => r.topicId)).toContain(t.id);
+    expect(topicReviews(t.id)).toHaveLength(1);
+    expect(topicReviews(t.id)[0]).toMatchObject({ dueDate: U.addDays(U.today(), 1), interval: 1, step: 1, source: 'cycle', adaptive: true, done: false });
+    expect(Store.cycleReviewQueue(planId)).toHaveLength(0); // ainda não venceu
+  });
+
+  it('a próxima revisão sai dos acertos: alonga, repete ou volta a 1 dia', () => {
+    const t = finishFirstTopic(ids.port);
+    const first = pendingOf(t.id)[0];
+    const n1 = Store.completeCycleReview(planId, first.id, { right: 9, wrong: 1 })!;
+    expect(n1).toMatchObject({ interval: 3, step: 2, prevId: first.id, dueDate: U.addDays(U.today(), 3) });
+    const n2 = Store.completeCycleReview(planId, n1.id, { right: 7, wrong: 3 })!;
+    expect(n2.interval).toBe(3);
+    const n3 = Store.completeCycleReview(planId, n2.id, { right: 3, wrong: 7 })!;
+    expect(n3.interval).toBe(1);
+    const n4 = Store.completeCycleReview(planId, n3.id)!; // sem questões: progressão padrão
+    expect(n4.interval).toBe(3);
+    expect(pendingOf(t.id)).toHaveLength(1);
+  });
+
+  it('desfazer uma revisão apaga a próxima que ela gerou', () => {
+    const t = finishFirstTopic(ids.port);
+    const first = pendingOf(t.id)[0];
+    Store.completeReview(first.id);
+    expect(pendingOf(t.id)).toHaveLength(1);
+    Store.undoReview(first.id);
+    expect(pendingOf(t.id).map((r) => r.id)).toEqual([first.id]);
+  });
+
+  it('com a prova perto, o intervalo fica em ~20% dos dias que faltam', () => {
+    Store.plan(planId)!.examDate = U.addDays(U.today(), 10);
+    const t = finishFirstTopic(ids.port);
+    const next = Store.completeCycleReview(planId, pendingOf(t.id)[0].id, { right: 10, wrong: 0 })!;
+    expect(next.interval).toBe(2);
+    Store.plan(planId)!.examDate = U.addDays(U.today(), 1);
+    expect(Store.completeCycleReview(planId, next.id, { right: 10, wrong: 0 })).toBeNull(); // nada no dia da prova
+  });
+
+  it('revisar pelo cronômetro também encadeia, com os acertos da sessão', () => {
+    const t = finishFirstTopic(ids.port);
+    const first = pendingOf(t.id)[0];
+    Store.addSession({ planId, subjectId: ids.port, topicId: t.id, minutes: 20, type: 'revisao', right: 2, wrong: 8, reviewId: first.id });
+    expect(pendingOf(t.id)[0]).toMatchObject({ interval: 1, prevId: first.id });
   });
 
   it('não duplica revisões quando o cronômetro já agendou as dele', () => {
@@ -186,9 +226,15 @@ describe('revisão espaçada', () => {
     expect(Store.cycleReviewQueue(planId).map((r) => r.subjectId)).toEqual([ids.leg, ids.rlm]);
   });
 
+  it('a fila alterna as disciplinas', () => {
+    [-5, -4, -3].forEach((d) => Store.addReview({ planId, subjectId: ids.rlm, topicId: '', dueDate: U.addDays(U.today(), d) }));
+    Store.addReview({ planId, subjectId: ids.leg, topicId: '', dueDate: U.addDays(U.today(), -1) });
+    expect(Store.cycleReviewQueue(planId).map((r) => r.subjectId)).toEqual([ids.rlm, ids.leg, ids.rlm, ids.rlm]);
+  });
+
   it('concluir revisão com questões registra acertos e entra no resumo', () => {
-    finishFirstTopic(ids.port);
-    const r = Store.cycleReviewQueue(planId)[0];
+    const t = finishFirstTopic(ids.port);
+    const r = pendingOf(t.id)[0];
     Store.completeCycleReview(planId, r.id, { right: 8, wrong: 2 });
     expect(Store.d.reviews.find((x) => x.id === r.id)).toMatchObject({ done: true, right: 8, wrong: 2 });
     expect(Store.totals(Store.sessions({ planId, subjectId: ids.port })).accuracy).toBe(80);
@@ -201,5 +247,55 @@ describe('revisão espaçada', () => {
     Store.addSession({ planId, subjectId: ids.port, minutes: 30, type: 'questoes', right: 9, wrong: 1, createReviews: false });
     expect(Store.cycleReviewQueue(planId)).toHaveLength(0);
     expect(Store.weakestSubjects(planId, 2).map((x) => x.s.id)).toEqual([ids.rlm, ids.port]);
+  });
+});
+
+describe('roteiro do tópico', () => {
+  beforeEach(setup);
+
+  const goToAdm = () => { while (current().subjectId !== ids.adm) Store.completeCycleBlock(planId); };
+  const setupRoteiro = () => {
+    const t = Store.subject(ids.adm)!.topics[0];
+    Store.saveRoteiro(ids.adm, t.id, ['Parte 1', 'Parte 2', 'Parte 3'], new Set());
+    return t;
+  };
+  const studyBlock = (topicId: string, stepIds: string[]) => {
+    goToAdm();
+    return Store.completeCycleBlock(planId, { topicId, stepIds })!;
+  };
+  const revs = (topicId: string) => Store.reviews(planId).filter((r) => r.topicId === topicId);
+
+  it('concluir uma parte mantém o tópico em aberto e agenda revisão dela', () => {
+    const t = setupRoteiro();
+    const res = studyBlock(t.id, [t.steps![0].id]);
+    expect(res.topicFinished).toBe(false);
+    expect(t.steps!.map((s) => s.done)).toEqual([true, false, false]);
+    expect(t.teoria).toBe(false);
+    expect(revs(t.id).map((r) => r.parts)).toEqual([['Parte 1']]);
+  });
+
+  it('a última parte conclui o tópico e as revisões próximas juntam as partes', () => {
+    const t = setupRoteiro();
+    studyBlock(t.id, [t.steps![0].id]);
+    const res = studyBlock(t.id, [t.steps![1].id, t.steps![2].id]);
+    expect(res.topicFinished).toBe(true);
+    expect(t.teoria).toBe(true);
+    expect(revs(t.id)).toHaveLength(1); // a revisão de amanhã junta as partes
+    expect(revs(t.id)[0].parts).toEqual(['Parte 1', 'Parte 2', 'Parte 3']);
+  });
+
+  it('bloco sem nenhuma parte marcada não agenda revisão', () => {
+    const t = setupRoteiro();
+    studyBlock(t.id, []);
+    expect(revs(t.id)).toHaveLength(0);
+    expect(t.teoria).toBe(false);
+  });
+
+  it('sessão do cronômetro não marca a teoria enquanto houver partes pendentes', () => {
+    const t = setupRoteiro();
+    Store.addSession({ planId, subjectId: ids.adm, topicId: t.id, minutes: 60, type: 'teoria', markTopic: true });
+    expect(t.teoria).toBe(false);
+    Store.saveRoteiro(ids.adm, t.id, ['Parte 1'], new Set(['Parte 1']));
+    expect(t.teoria).toBe(true);
   });
 });

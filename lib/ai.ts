@@ -1,6 +1,7 @@
 /* Correção de redação com IA. A chamada sai direto do navegador para o provedor
    escolhido, usando a chave de API que a pessoa cadastrar nas configurações. */
 
+import { parseRoteiro, roteiroPrompt, type RoteiroContext } from './roteiro';
 import { ESSAY_MODELS, Store } from './store';
 import type { Settings } from './types';
 
@@ -35,7 +36,9 @@ async function call(cfg: AiCfg, system: string, user: string): Promise<string> {
   if (p === 'anthropic') {
     const data = await post('https://api.anthropic.com/v1/messages', {
       'x-api-key': cfg.apiKey, 'anthropic-version': '2023-06-01', 'anthropic-dangerous-direct-browser-access': 'true',
-    }, { model, max_tokens: 4000, system, messages: [{ role: 'user', content: user }] }, 'da Anthropic');
+    }, { model, max_tokens: 16000, system, messages: [{ role: 'user', content: user }] }, 'da Anthropic'); // o raciocínio do modelo conta no limite
+    if (data.stop_reason === 'refusal') throw new Error('A IA recusou o pedido.');
+    if (data.stop_reason === 'max_tokens') throw new Error('A resposta da IA foi cortada. Tente de novo.');
     return (data.content || []).filter((c: { type: string }) => c.type === 'text').map((c: { text: string }) => c.text).join('\n');
   }
   if (p === 'openai') {
@@ -88,6 +91,17 @@ export const AI = {
     const obj = extractJSON(await call(cfg, system, user));
     if (!Array.isArray(obj.criterios)) throw new Error('A IA não devolveu as notas por critério.');
     return obj;
+  },
+
+  /* divide um tópico grande em partes de estudo */
+  async topicRoadmap(ctx: RoteiroContext): Promise<string[]> {
+    const cfg = Store.settings.ai;
+    if (!cfg.apiKey) throw new Error('Cadastre uma chave de API em Configurações, na aba Inteligência artificial.');
+    const system = 'Você é um professor experiente em preparação para concursos públicos brasileiros. Responda somente com um objeto JSON válido, sem texto antes ou depois.';
+    const obj = extractJSON(await call(cfg, system, roteiroPrompt(ctx, 'json')));
+    const parts = Array.isArray(obj.partes) ? parseRoteiro(obj.partes.filter((x: unknown) => typeof x === 'string').join('\n')) : [];
+    if (!parts.length) throw new Error('A IA não devolveu as partes do tópico.');
+    return parts;
   },
 
   async test() {

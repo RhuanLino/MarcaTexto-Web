@@ -23,6 +23,7 @@ export const NAV: NavEntry[] = [
   { id: 'competicao', label: 'Competição', icon: 'trofeu', ready: true },
   { group: '' },
   { id: 'config', label: 'Configurações', icon: 'config', ready: true },
+  { id: 'ajuda', label: 'Ajuda', icon: 'ajuda', ready: true },
 ];
 
 export const VIEWS = NAV.filter((n): n is NavItem => 'id' in n);

@@ -564,12 +564,67 @@ table.table { width: 100%; border-collapse: collapse; font-size: 14px; }
 .prio-item { display: grid; grid-template-columns: 34px minmax(0, 1fr); gap: 8px; border: 1px solid var(--line); border-radius: 12px; padding: 12px; background: var(--surface); }
 .prio-item .n { font-family: var(--font-display); font-weight: 700; color: var(--muted); }
 
+/* ---------- ajuda ---------- */
+.help-layout { display: grid; grid-template-columns: 230px minmax(0, 1fr) 200px; gap: 40px; align-items: start; }
+.help-nav, .help-onpage { position: sticky; top: 84px; max-height: calc(100vh - 100px); overflow-y: auto; scrollbar-width: thin; }
+.help-nav { display: flex; flex-direction: column; gap: 10px; }
+.help-nav nav { display: flex; flex-direction: column; }
+.help-select { display: none; }
+.help-none { font-size: 14px; margin: 4px 8px; }
+.help-group { margin: 12px 8px 4px; font-size: 12px; font-weight: 700; color: var(--muted); }
+.help-nav a { display: flex; align-items: center; gap: 9px; padding: 6px 8px; border-radius: 8px; color: var(--ink-2); text-decoration: none; font-size: 14px; }
+.help-nav a:hover { background: var(--primary-soft); color: var(--ink); }
+.help-nav a.on { background: var(--primary-soft); color: var(--ink); font-weight: 600; }
+.help-nav a.on svg { color: var(--primary); }
+.help-nav a svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+
+.help-doc { min-width: 0; max-width: 780px; line-height: 1.7; font-size: 15px; padding-bottom: 24px; }
+.help-crumb { font-size: 13px; color: var(--muted); margin-bottom: 10px; }
+.help-crumb span { margin: 0 4px; }
+.help-title { display: flex; align-items: flex-start; gap: 12px; }
+.help-title h2 { flex: 1; margin: 0; font-family: var(--font-display); font-size: 34px; line-height: 1.15; letter-spacing: -0.01em; }
+.help-title .btn { margin-top: 6px; flex: none; }
+.help-lead { font-size: 17px; color: var(--ink-2); margin: 14px 0 22px !important; }
+.help-doc h3 { font-family: var(--font-display); font-size: 21px; margin: 36px 0 10px; scroll-margin-top: 90px; }
+.help-doc p { margin: 0 0 12px; }
+.help-doc ul, .help-doc ol { margin: 0 0 12px; padding-left: 22px; }
+.help-doc li { margin-bottom: 6px; }
+.help-doc .table-wrap { margin-bottom: 12px; }
+.help-table th { width: 32%; text-align: left; vertical-align: top; white-space: normal; }
+.help-tip { background: color-mix(in srgb, var(--hl) 18%, var(--surface)); border-left: 4px solid var(--hl-strong); padding: 10px 14px; border-radius: 8px; }
+.help-pager { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 40px; padding-top: 20px; border-top: 1px solid var(--line); }
+.help-pager a { display: flex; flex-direction: column; gap: 2px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px; text-decoration: none; color: var(--ink); font-weight: 600; }
+.help-pager a:hover { border-color: var(--primary); }
+.help-pager a.next { text-align: right; grid-column: 2; }
+.help-pager small { color: var(--muted); font-weight: 400; font-size: 12px; }
+
+.help-onpage-title { font-size: 13px; font-weight: 700; margin-bottom: 10px; }
+.help-onpage ul { list-style: none; margin: 0; padding: 0; border-left: 1px solid var(--line); }
+.help-onpage a { display: block; margin-left: -1px; padding: 5px 0 5px 12px; border-left: 2px solid transparent; color: var(--muted); text-decoration: none; font-size: 13px; line-height: 1.4; }
+.help-onpage a:hover { color: var(--ink); }
+.help-onpage a.on { color: var(--ink); border-left-color: var(--primary); font-weight: 600; }
+
+@media (max-width: 1360px) {
+  .help-layout { grid-template-columns: 200px minmax(0, 1fr) 170px; gap: 28px; }
+}
+@media (max-width: 1180px) {
+  .help-layout { grid-template-columns: 210px minmax(0, 1fr); }
+  .help-onpage { display: none; }
+}
+
 /* ---------- responsivo ---------- */
 @media (max-width: 1100px) {
   .span-8, .span-7, .span-6, .span-5, .span-4 { grid-column: span 12; }
   .span-3 { grid-column: span 6; }
   .cal-layout, .essay-layout, .timer-stage { grid-template-columns: 1fr; }
   .hero { grid-template-columns: 1fr; }
+  .help-layout { grid-template-columns: 1fr; gap: 20px; }
+  .help-nav { position: static; max-height: none; flex-flow: row wrap; }
+  .help-nav input, .help-nav .help-select { flex: 1 1 200px; min-width: 0; }
+  .help-nav .help-select { display: block; }
+  .help-nav nav { display: none; }
+  .help-nav.searching nav { display: flex; flex-basis: 100%; }
+  .help-title h2 { font-size: 27px; }
 }
 @media (max-width: 860px) {
   .app { grid-template-columns: 1fr; }

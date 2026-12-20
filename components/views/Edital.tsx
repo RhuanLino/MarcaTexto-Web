@@ -12,6 +12,8 @@ import { useDialogs } from '../Dialogs';
 import { Icon } from '../Icon';
 import { Modal, SubjectDot } from '../ui';
 import { GripIcon, useReorder } from '../Reorder';
+import { RoteiroModal } from '../Roteiro';
+import { pendingSteps } from '@/lib/roteiro';
 import { NoPlan } from './NoPlan';
 
 type Status = 'todos' | 'pendentes' | 'estudados';
@@ -23,6 +25,7 @@ const memo = { open: new Set<string>(), q: '', status: 'todos' as Status };
 type ModalState =
   | { kind: 'topic'; sub: Subject; topic: Topic }
   | { kind: 'addTopics'; sub: Subject }
+  | { kind: 'roteiro'; sub: Subject; topic: Topic }
   | { kind: 'import' }
   | null;
 
@@ -144,6 +147,11 @@ export function Edital() {
                             <td className="topic">
                               <span className="t">{t.num && <><span className="muted num">{t.num}</span> </>}{t.name}</span>
                               {t.notes && <span className="muted small">{t.notes}</span>}
+                              {!!t.steps?.length && (
+                                <button type="button" className="chip primary no-print" style={{ border: 0, cursor: 'pointer' }} onClick={() => setModal({ kind: 'roteiro', sub: s, topic: t })}>
+                                  {t.steps.length - pendingSteps(t).length}/{t.steps.length} partes
+                                </button>
+                              )}
                             </td>
                             {(['teoria', 'revisao', 'questoes'] as const).map((k) => (
                               <td key={k} className="c"><input type="checkbox" checked={t[k]} aria-label={k + ' de ' + t.name} onChange={(e) => setCheck(t, k, e.target.checked)} /></td>
@@ -158,6 +166,7 @@ export function Edital() {
                             <td className="r nowrap">
                               <button className="btn sm ghost" title="Estudar com cronômetro" aria-label="Estudar" onClick={() => dialogs.openStart({ subjectId: s.id, topicId: t.id })}><Icon name="play" /></button>
                               <button className="btn sm ghost" title="Registrar estudo" aria-label="Registrar estudo" onClick={() => dialogs.openSession({ subjectId: s.id, topicId: t.id })}><Icon name="plus" /></button>
+                              <button className="btn sm ghost" title="Roteiro de estudo (dividir em partes)" aria-label="Roteiro de estudo" onClick={() => setModal({ kind: 'roteiro', sub: s, topic: t })}><Icon name="spark" /></button>
                               <button className="btn sm ghost" title="Editar tópico" aria-label="Editar tópico" onClick={() => setModal({ kind: 'topic', sub: s, topic: t })}><Icon name="edit" /></button>
                               <button className="btn sm ghost" title="Excluir tópico" aria-label="Excluir tópico" onClick={() => delTopic(s, t)}><Icon name="trash" /></button>
                             </td>
@@ -180,6 +189,7 @@ export function Edital() {
       })}
 
       {modal?.kind === 'topic' && <TopicModal topic={modal.topic} onClose={() => setModal(null)} />}
+      {modal?.kind === 'roteiro' && <RoteiroModal subjectId={modal.sub.id} topicId={modal.topic.id} onClose={() => setModal(null)} />}
       {modal?.kind === 'addTopics' && (
         <AddTopicsModal sub={modal.sub} onClose={() => setModal(null)} onAdded={() => setOpen(new Set([...openSet, modal.sub.id]))} />
       )}

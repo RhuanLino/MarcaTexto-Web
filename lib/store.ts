@@ -5,6 +5,7 @@
 import * as U from './utils';
 import * as C from './cycle';
 import { parseEditalText, parseTopicsText } from './edital';
+import { buildSteps, pendingSteps, stepKey } from './roteiro';
 import { toast } from './toast';
 import type {
   CalendarEvent, Challenge, CycleConfig, CycleItem, CycleLogEntry, Essay, EssayCorrection, Plan, Profile, ProfileData, Review, Root, ScheduleBlock, Session, Settings, Subject, Topic, Totals,
@@ -300,6 +301,16 @@ export const Store = {
     return s ? s.topics.find((t) => t.id === topicId) || null : null;
   },
 
+  /* roteiro do tópico: troca a lista de partes; com todas feitas, o tópico fica estudado */
+  saveRoteiro(subjectId: string, topicId: string, names: string[], done: Set<string>) {
+    const t = this.topic(subjectId, topicId);
+    if (!t) return;
+    t.steps = buildSteps(t.steps || [], names, new Set([...done].map(stepKey)), U.uid);
+    if (!t.steps.length) delete t.steps;
+    else if (!pendingSteps(t).length) t.teoria = true;
+    this.commit();
+  },
+
   /* Lê tópicos colados do edital (numerados ou não, um por linha ou no mesmo
      parágrafo). As regras ficam em lib/edital.ts. */
   parseTopics(text: string): Topic[] {
@@ -331,10 +342,10 @@ export const Store = {
       if (t) {
         if (sess.type === 'questoes') t.questoes = true;
         else if (sess.type === 'revisao') t.revisao = true;
-        else t.teoria = true;
+        else if (!pendingSteps(t).length) t.teoria = true; // com roteiro, o tópico só fecha pelas partes
       }
     }
-    if (reviewId) this.completeReview(reviewId, true);
+    if (reviewId) this.completeReview(reviewId, true, { right: sess.right, wrong: sess.wrong });
     if (d.settings.autoReviews && REVIEW_TRIGGER_TYPES.includes(sess.type) && sess.subjectId && createReviews !== false) {
       this.scheduleReviews(sess);
     }
@@ -378,31 +389,69 @@ export const Store = {
   },
   /* evita revisão duplicada do mesmo tópico (cronômetro e ciclo agendando juntos) */
   hasPendingReviewNear(subjectId: string, topicId: string, dueDate: string, days = 3) {
-    return this.d.reviews.some((r) => !r.done && r.subjectId === subjectId && r.topicId === topicId && Math.abs(U.diffDays(r.dueDate, dueDate)) <= days);
+    return !!this.pendingReviewNear(subjectId, topicId, dueDate, days);
   },
-  /* Revisão espaçada do ciclo: no próximo bloco de revisão, ~7 e ~30 dias depois */
-  scheduleTopicReviews(planId: string, subjectId: string, topicId: string, date = U.today()) {
-    C.CYCLE_REVIEW_INTERVALS.forEach((n, i) => {
-      const dueDate = U.addDays(date, n);
-      if (this.hasPendingReviewNear(subjectId, topicId, dueDate)) return;
-      this.d.reviews.push({
-        id: U.uid(), planId, subjectId, topicId, sessionId: '', dueDate, interval: n, step: i + 1,
-        done: false, doneAt: null, createdAt: Date.now(), source: 'cycle',
-      });
-    });
+  pendingReviewNear(subjectId: string, topicId: string, dueDate: string, days = 3) {
+    return this.d.reviews.find((r) => !r.done && r.subjectId === subjectId && r.topicId === topicId && Math.abs(U.diffDays(r.dueDate, dueDate)) <= days);
+  },
+  /* dias até a prova do plano (null sem data) */
+  daysToExam(planId?: string, from = U.today()) {
+    const p = this.plan(planId);
+    return p?.examDate ? U.diffDays(from, p.examDate) : null;
+  },
+  /* Revisão espaçada do ciclo: a primeira no dia seguinte; as próximas saem dos
+     acertos de cada revisão (C.nextReviewInterval), encadeadas em completeReview */
+  scheduleTopicReviews(planId: string, subjectId: string, topicId: string, date = U.today(), parts: string[] = []) {
+    return this.pushCycleReview({ planId, subjectId, topicId, interval: C.nextReviewInterval(0, null, this.daysToExam(planId, date)), step: 1, date, parts });
+  },
+  /* agenda uma revisão do ciclo; se já houver outra do tópico por perto, junta as partes nela */
+  pushCycleReview(o: { planId: string; subjectId: string; topicId: string; interval: number | null; step: number; date: string; parts?: string[]; prevId?: string }) {
+    if (o.interval === null) return null;
+    const dueDate = U.addDays(o.date, o.interval);
+    const parts = o.parts || [];
+    const near = this.pendingReviewNear(o.subjectId, o.topicId, dueDate, Math.max(1, Math.round(o.interval / 4)));
+    if (near) {
+      if (parts.length) near.parts = [...new Set([...(near.parts || []), ...parts])];
+      return near;
+    }
+    const r: Review = {
+      id: U.uid(), planId: o.planId, subjectId: o.subjectId, topicId: o.topicId, sessionId: '', dueDate, interval: o.interval, step: o.step,
+      done: false, doneAt: null, createdAt: Date.now(), source: 'cycle', adaptive: true,
+      ...(parts.length ? { parts } : {}), ...(o.prevId ? { prevId: o.prevId } : {}),
+    };
+    this.d.reviews.push(r);
+    return r;
   },
   addReview(r: Partial<Review>) {
     this.d.reviews.push(Object.assign({ id: U.uid(), planId: this.d.activePlanId, done: false, doneAt: null, step: 0, interval: 0, sessionId: '', createdAt: Date.now() }, r) as Review);
     this.commit();
   },
-  completeReview(id: string, silent?: boolean) {
+  /* conclui a revisão; as do ciclo agendam a próxima conforme os acertos (devolvida) */
+  completeReview(id: string, silent?: boolean, q: { right?: number; wrong?: number } = {}) {
     const r = this.d.reviews.find((x) => x.id === id);
-    if (!r) return;
+    if (!r) return null;
+    if ((q.right || 0) + (q.wrong || 0) > 0) { r.right = q.right || 0; r.wrong = q.wrong || 0; }
     r.done = true; r.doneAt = Date.now();
     if (r.topicId) { const t = this.topic(r.subjectId, r.topicId); if (t) t.revisao = true; }
+    let next: Review | null = null;
+    if (r.adaptive) {
+      const total = (r.right || 0) + (r.wrong || 0);
+      const accuracy = total ? (r.right || 0) / total : null;
+      next = this.pushCycleReview({
+        planId: r.planId, subjectId: r.subjectId, topicId: r.topicId, interval: C.nextReviewInterval(r.interval, accuracy, this.daysToExam(r.planId)),
+        step: r.step + 1, date: U.today(), parts: r.parts, prevId: r.id,
+      });
+    }
     if (!silent) this.commit();
+    return next;
   },
-  undoReview(id: string) { const r = this.d.reviews.find((x) => x.id === id); if (r) { r.done = false; r.doneAt = null; this.commit(); } },
+  undoReview(id: string) {
+    const r = this.d.reviews.find((x) => x.id === id);
+    if (!r) return;
+    r.done = false; r.doneAt = null;
+    this.d.reviews = this.d.reviews.filter((x) => x.prevId !== id || x.done); // a próxima que ela tinha gerado
+    this.commit();
+  },
   postponeReview(id: string, days: number) {
     const r = this.d.reviews.find((x) => x.id === id);
     if (r) { r.dueDate = U.addDays(U.today() > r.dueDate ? U.today() : r.dueDate, days); this.commit(); }
@@ -446,7 +495,7 @@ export const Store = {
       const r = ratings?.[s.id];
       if (r) { s.weight = C.clampRating(r.weight); s.difficulty = C.clampRating(r.difficulty); }
     });
-    const { counts, review } = C.computeCounts(subs.map((s) => ({ id: s.id, weight: s.weight, difficulty: s.difficulty ?? 2 })), config);
+    const { counts, review } = C.computeCounts(subs.map((s) => ({ id: s.id, weight: s.weight, difficulty: s.difficulty ?? 2 })), config, this.d.settings.weeklyGoalMin);
     plan.cycle.config = config;
     this.setCycleCounts(planId, counts, review);
   },
@@ -508,7 +557,7 @@ export const Store = {
     if (log.length > 3000) p.cycle.log = log.slice(-3000);
   },
   /* fecha o bloco atual; se era o último, termina a volta */
-  closeCycleBlock(planId: string, action: 'done' | 'skip', extra: { topicId?: string; topicFinished?: boolean } = {}) {
+  closeCycleBlock(planId: string, action: 'done' | 'skip', extra: { topicId?: string; topicFinished?: boolean; stepIds?: string[] } = {}) {
     const p = this.plan(planId);
     if (!p) return null;
     const i = C.nextBlockIndex(p.cycle.items);
@@ -518,13 +567,13 @@ export const Store = {
     if (action === 'done') { it.done = true; it.skipped = false; } else { it.skipped = true; it.done = false; }
     it.doneAt = Date.now();
     let topicFinished = false;
-    if (action === 'done' && kind === 'subject' && extra.topicId && extra.topicFinished) {
-      const t = this.topic(it.subjectId, extra.topicId);
-      if (t && !t.teoria) {
-        t.teoria = true;
-        topicFinished = true;
-        this.scheduleTopicReviews(p.id, it.subjectId, t.id);
-      }
+    const t = action === 'done' && kind === 'subject' && extra.topicId ? this.topic(it.subjectId, extra.topicId) : null;
+    if (t && !t.teoria) {
+      const studied = pendingSteps(t).filter((s) => extra.stepIds?.includes(s.id));
+      studied.forEach((s) => { s.done = true; });
+      topicFinished = !!extra.topicFinished || (studied.length > 0 && !pendingSteps(t).length);
+      if (topicFinished) t.teoria = true;
+      if (topicFinished || studied.length) this.scheduleTopicReviews(p.id, it.subjectId, t.id, U.today(), studied.map((s) => s.name));
     }
     this.logCycle(p.id, { action, blockId: it.id, kind, subjectId: it.subjectId, topicId: extra.topicId || '', topicFinished });
     let loopFinished = false;
@@ -537,12 +586,12 @@ export const Store = {
     this.commit();
     return { block: it, index: i, loopFinished, completedLoop: loopFinished ? p.cycle.loops - 1 : null, topicFinished };
   },
-  completeCycleBlock(planId: string, opts: { topicId?: string; topicFinished?: boolean } = {}) { return this.closeCycleBlock(planId, 'done', opts); },
+  completeCycleBlock(planId: string, opts: { topicId?: string; topicFinished?: boolean; stepIds?: string[] } = {}) { return this.closeCycleBlock(planId, 'done', opts); },
   skipCycleBlock(planId: string) { return this.closeCycleBlock(planId, 'skip'); },
   /* revisão feita num bloco de Revisão/Questões, com questões opcionais */
   completeCycleReview(planId: string, reviewId: string, q: { right?: number; wrong?: number } = {}) {
     const r = this.d.reviews.find((x) => x.id === reviewId);
-    if (!r) return;
+    if (!r) return null;
     const right = Math.max(0, Math.round(Number(q.right) || 0)), wrong = Math.max(0, Math.round(Number(q.wrong) || 0));
     if (right || wrong) {
       r.right = right; r.wrong = wrong;
@@ -552,13 +601,15 @@ export const Store = {
         type: 'revisao', right, wrong, pageFrom: '', pageTo: '', notes: '', createdAt: Date.now(), source: 'ciclo',
       });
     }
-    this.completeReview(reviewId, true);
+    const next = this.completeReview(reviewId, true);
     this.logCycle(planId, { action: 'review', blockId: '', kind: 'review', subjectId: r.subjectId, topicId: r.topicId, reviewId, right, wrong });
     this.commit();
+    return next;
   },
-  /* fila de revisões do bloco de revisão: vencidas, as mais atrasadas primeiro */
+  /* fila de revisões do bloco de revisão: vencidas, as mais atrasadas primeiro,
+     alternando as disciplinas (questões misturadas rendem mais que em sequência) */
   cycleReviewQueue(planId?: string, subjectId?: string) {
-    return this.pendingReviews(planId).filter((r) => !subjectId || r.subjectId === subjectId);
+    return C.interleaveBySubject(this.pendingReviews(planId).filter((r) => !subjectId || r.subjectId === subjectId));
   },
   /* sem revisão pendente: disciplinas com menor taxa de acerto (sem dados por último) */
   weakestSubjects(planId?: string, n = 3) {

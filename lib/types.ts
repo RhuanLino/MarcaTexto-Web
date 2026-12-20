@@ -53,7 +53,8 @@ export interface CycleItem {
 export interface CycleConfig {
   blockMinutes: number;
   /* score: blocos = peso × dificuldade; hours: total de horas repartido pela pontuação */
-  mode: 'score' | 'hours';
+  /* week: cabe nas horas da meta semanal; score: um bloco por ponto; hours: total de horas fixo */
+  mode: 'week' | 'score' | 'hours';
   totalHours: number;
   reviewPct: number; // % do total de blocos que são de Revisão/Questões
   finalStretch: boolean; // modo reta final: mais revisão
@@ -94,6 +95,9 @@ export interface Plan {
   cycle: PlanCycle;
 }
 
+/* parte do roteiro de um tópico grande (lib/roteiro.ts) */
+export interface TopicStep { id: string; name: string; done: boolean }
+
 export interface Topic {
   id: string;
   num: string;
@@ -103,6 +107,7 @@ export interface Topic {
   revisao: boolean;
   questoes: boolean;
   notes: string;
+  steps?: TopicStep[];
 }
 
 export interface Subject {
@@ -153,6 +158,9 @@ export interface Review {
   doneAt: number | null;
   createdAt: number;
   note?: string; // revisões manuais
+  parts?: string[]; // partes do roteiro cobertas, quando o tópico tem um
+  adaptive?: boolean; // revisão do ciclo cuja próxima data sai dos acertos (lib/cycle.ts)
+  prevId?: string; // revisão que gerou esta
   source?: 'cycle'; // agendada ao concluir um tópico no ciclo
   right?: number; // questões feitas na revisão (opcional)
   wrong?: number;
