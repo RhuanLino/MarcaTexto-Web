@@ -66,7 +66,7 @@ async function systemNotification(title: string, o: NotificationOptions) {
 
 /* ---------- lembretes agendados ---------- */
 
-/* lembretes já disparados hoje, por perfil (para não repetir) */
+/* lembretes já disparados hoje, por conta (para não repetir) */
 function firedStore(pid: string) {
   const key = 'mt_fired_' + pid;
   let obj: { date: string; keys: string[] };
@@ -80,7 +80,7 @@ function firedStore(pid: string) {
 
 export function reminderTick() {
   const me = Store.me;
-  if (!Store.loaded || !me || me.imported) return;
+  if (!Store.loaded || !me) return;
   const d = Store.d;
   const n = d.settings.notify;
   if (!n.enabled) return;

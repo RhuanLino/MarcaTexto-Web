@@ -1,18 +1,19 @@
-/* Camada de dados: perfis, planos, disciplinas, sessões, revisões etc.
-   Tudo no localStorage, com as mesmas chaves da versão original
-   (mt_root_v1 e mt_data_<perfil>), então os dados antigos continuam abrindo. */
+/* Camada de dados: planos, disciplinas, sessões, revisões etc. da conta logada.
+   Os dados vêm da Greefy API (GET /api/me/data) e ficam em memória; as telas
+   leem e alteram tudo de forma síncrona e chamam commit(), que avisa as telas
+   e manda as diferenças para a API em segundo plano (lib/sync.ts). */
 
 import * as U from './utils';
 import * as C from './cycle';
 import { parseEditalText, parseTopicsText } from './edital';
 import { buildSteps, pendingSteps, stepKey } from './roteiro';
 import { toast } from './toast';
+import { ApiError, Auth, api } from './api';
+import { Sync, normalizeData, resolveId as R, tmpId } from './sync';
 import type {
-  CalendarEvent, Challenge, CycleConfig, CycleItem, CycleLogEntry, Essay, EssayCorrection, Plan, Profile, ProfileData, Review, Root, ScheduleBlock, Session, Settings, Subject, Topic, Totals,
+  Account, CalendarEvent, CycleConfig, CycleItem, CycleLogEntry, Essay, EssayCorrection, Plan, ProfileData, Review, ScheduleBlock, Session, Settings, Subject, Topic, Totals,
 } from './types';
 
-const ROOT_KEY = 'mt_root_v1';
-const DATA_PREFIX = 'mt_data_';
 const SCHEMA = 1;
 
 export const COLORS = ['#2a78d6', '#eb6834', '#1baf7a', '#eda100', '#e87ba4', '#008300', '#6250d6', '#e34948'];
@@ -57,17 +58,6 @@ export const ESSAY_MODELS = {
   },
 };
 
-const DEFAULT_THEMES = [
-  { title: 'Inteligência artificial no serviço público', text: 'Considerando o uso crescente de ferramentas de inteligência artificial na administração pública, redija um texto dissertativo abordando: os ganhos de eficiência possíveis; os riscos para a transparência e para a proteção de dados dos cidadãos; e medidas para um uso responsável.' },
-  { title: 'Transparência e controle social', text: 'Redija um texto dissertativo sobre a importância da transparência na gestão pública para o controle social, abordando os instrumentos existentes, os obstáculos à participação do cidadão e propostas para fortalecê-la.' },
-  { title: 'Segurança pública nas grandes cidades', text: 'Discorra sobre os desafios da segurança pública nas grandes cidades brasileiras, tratando das causas da violência urbana, do papel da integração entre os órgãos de segurança e de políticas de prevenção.' },
-  { title: 'Desinformação e democracia', text: 'Elabore um texto dissertativo-argumentativo sobre os impactos da desinformação nas redes sociais para o debate democrático e sobre formas de combatê-la sem ferir a liberdade de expressão.' },
-  { title: 'Envelhecimento da população', text: 'Discuta os efeitos do envelhecimento populacional brasileiro sobre a previdência, a saúde pública e o mercado de trabalho, apresentando possíveis respostas do Estado.' },
-  { title: 'Saneamento básico como direito', text: 'Redija um texto sobre o acesso ao saneamento básico no Brasil, relacionando-o à saúde pública, à desigualdade regional e às metas de universalização.' },
-  { title: 'Proteção de dados pessoais', text: 'Disserte sobre a proteção de dados pessoais no Brasil, abordando os direitos do titular, os deveres dos órgãos públicos e privados e os desafios de fiscalização.' },
-  { title: 'Mobilidade urbana', text: 'Escreva um texto dissertativo sobre mobilidade urbana sustentável, tratando do transporte coletivo, do uso de bicicletas e do planejamento das cidades.' },
-];
-
 export const EXAMPLE_EDITAL = [
   { name: 'Língua Portuguesa', weight: 2, topics: ['1 Compreensão e interpretação de textos', '2 Tipologia textual e gêneros textuais', '3 Ortografia oficial', '4 Acentuação gráfica', '5 Classes de palavras', '6 Emprego do sinal indicativo de crase', '7 Sintaxe da oração e do período', '8 Pontuação', '9 Concordância nominal e verbal', '10 Regência nominal e verbal', '11 Colocação pronominal', '12 Reescrita de frases e parágrafos'] },
   { name: 'Raciocínio Lógico', weight: 1, topics: ['1 Proposições e conectivos', '2 Tabelas-verdade', '3 Equivalências e negações lógicas', '4 Argumentação lógica', '5 Diagramas lógicos', '6 Análise combinatória', '7 Probabilidade', '8 Porcentagem e juros'] },
@@ -90,7 +80,7 @@ function defaultSettings(): Settings {
   };
 }
 
-function defaultData(): ProfileData {
+export function emptyData(): ProfileData {
   return {
     schema: SCHEMA,
     settings: defaultSettings(),
@@ -103,7 +93,7 @@ function defaultData(): ProfileData {
     schedule: [],
     simulados: [],
     essays: [],
-    essayThemes: DEFAULT_THEMES.map((t) => ({ id: U.uid(), title: t.title, text: t.text, custom: false })),
+    essayThemes: [],
     notifications: [],
   };
 }
@@ -119,97 +109,121 @@ function deepMerge(base: any, extra: any): any {
 }
 
 const listeners = new Set<() => void>();
-const cache: Record<string, ProfileData> = {};
+let cache: ProfileData | null = null;
+let account: Account | null = null;
 let version = 0;
 
-function safeGet(key: string) { try { return localStorage.getItem(key); } catch { return null; } }
-function safeSet(key: string, val: string) {
-  try { localStorage.setItem(key, val); return true; } catch {
-    toast('Não foi possível salvar: o armazenamento do navegador está cheio. Exporte um backup e apague dados antigos.', 'bad');
-    return false;
-  }
-}
+/* loading: conferindo o login; anon: precisa entrar; ready: dados carregados;
+   offline: tem login, mas a API não respondeu */
+export type StoreStatus = 'loading' | 'anon' | 'ready' | 'offline';
 
-const ARRAY_KEYS = ['plans', 'subjects', 'sessions', 'reviews', 'events', 'schedule', 'simulados', 'essays', 'essayThemes', 'notifications'] as const;
+/* backup exportado pelo app (formato da versão original, com um perfil por conta) */
+export interface BackupProfile { id: string; name: string; data: ProfileData }
+
+const byId = <T extends { id: string }>(arr: T[], id: string | null | undefined) => (id ? arr.find((x) => x.id === R(id)) || null : null);
 
 export const Store = {
-  root: null as unknown as Root,
   loaded: false,
+  status: 'loading' as StoreStatus,
+  error: '',
 
   /* ---------- reatividade (para useSyncExternalStore) ---------- */
   subscribe(fn: () => void) { listeners.add(fn); return () => { listeners.delete(fn); }; },
   getVersion() { return version; },
   emit() { version++; listeners.forEach((fn) => { try { fn(); } catch (e) { console.error(e); } }); },
 
-  load() {
-    let r: Partial<Root> | null = null;
-    try { r = JSON.parse(safeGet(ROOT_KEY) || 'null'); } catch { r = null; }
-    this.root = Object.assign({ version: SCHEMA, activeProfileId: null, profiles: [], theme: null, challenges: [] }, r || {}) as Root;
-    if (!this.root.challenges) this.root.challenges = [];
-    if (this.root.activeProfileId && !this.profile(this.root.activeProfileId)) this.root.activeProfileId = null;
+  /* ---------- login e carregamento ---------- */
+  /* abre o app: com token salvo, busca a conta e os dados */
+  async init() {
+    Auth.onUnauthorized(() => this.signedOut('Sua sessão expirou. Entre de novo.'));
+    if (!Auth.token) { this.status = 'anon'; this.emit(); return; }
+    await this.reload();
+  },
+  async reload() {
+    try {
+      const [me, data] = await Promise.all([api.me(), api.data()]);
+      this.adopt(me, data);
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 401) return; // signedOut já cuidou
+      this.status = cache ? 'ready' : 'offline';
+      this.error = (e as Error).message;
+      this.emit();
+      if (cache) toast(this.error, 'bad');
+    }
+  },
+  async login(email: string, password: string) {
+    const me = await api.login(email, password);
+    this.adopt(me, await api.data());
+  },
+  async register(f: { name: string; email: string; password: string; emoji?: string; color?: string }) {
+    const me = await api.register(f);
+    this.adopt(me, await api.data());
+  },
+  /* sync = false: só em memória (testes) */
+  adopt(me: Account, raw: unknown, sync = true) {
+    account = me;
+    cache = normalizeData(raw, (s) => deepMerge(defaultSettings(), s || {}));
+    cache.activePlanId = cache.activePlanId || me.activePlanId || null;
     this.loaded = true;
-    return this;
-  },
-  saveRoot() { safeSet(ROOT_KEY, JSON.stringify(this.root)); },
-  data(pid?: string | null): ProfileData {
-    pid = pid || this.root.activeProfileId;
-    if (!pid) return null as unknown as ProfileData;
-    if (cache[pid]) return cache[pid];
-    let d: ProfileData | null = null;
-    try { d = JSON.parse(safeGet(DATA_PREFIX + pid) || 'null'); } catch { d = null; }
-    d = d || defaultData();
-    d.settings = deepMerge(defaultSettings(), d.settings || {});
-    ARRAY_KEYS.forEach((k) => { if (!Array.isArray(d![k])) (d as unknown as Record<string, unknown[]>)[k] = []; });
-    cache[pid] = d;
-    return d;
-  },
-  save(pid?: string | null) {
-    pid = pid || this.root.activeProfileId;
-    if (!pid || !cache[pid]) return;
-    safeSet(DATA_PREFIX + pid, JSON.stringify(cache[pid]));
+    this.status = 'ready';
+    this.error = '';
+    if (sync) {
+      Sync.start({
+        local: () => cache,
+        emit: () => this.emit(),
+        reload: () => this.reload(),
+        onAccount: (a) => { account = a; },
+        onError: (msg) => toast(msg, 'bad'),
+      }, structuredClone(cache));
+    }
     this.emit();
   },
-  commit() { this.save(); },
+  async logout() {
+    await Sync.idle();
+    this.signedOut();
+  },
+  signedOut(message?: string) {
+    Sync.stop();
+    Auth.clear();
+    account = null;
+    cache = null;
+    this.loaded = false;
+    this.status = 'anon';
+    this.error = message || '';
+    this.emit();
+  },
+  data(): ProfileData { return cache as ProfileData; },
+  /* alterações feitas: redesenha as telas e envia à API */
+  commit() { this.emit(); Sync.schedule(); },
 
   get d() { return this.data(); },
-  get me() { return this.profile(this.root.activeProfileId); },
+  get me() { return account as Account; },
+  get user() { return account; },
   get settings() { return this.d.settings; },
 
-  /* ---------- tema ---------- */
-  setTheme(t: 'light' | 'dark') { this.root.theme = t; this.saveRoot(); this.emit(); },
-
-  /* ---------- perfis ---------- */
-  profile(id: string | null | undefined): Profile | null { return this.root.profiles.find((p) => p.id === id) || null; },
-  localProfiles() { return this.root.profiles.filter((p) => !p.imported); },
-  createProfile(p: { name: string; emoji?: string; color?: string; pin?: string }) {
-    const prof: Profile = {
-      id: U.uid(), name: p.name.trim(), emoji: p.emoji || '', color: p.color || PROFILE_COLORS[this.root.profiles.length % PROFILE_COLORS.length],
-      pin: p.pin || '', createdAt: Date.now(), imported: false,
-    };
-    this.root.profiles.push(prof);
-    cache[prof.id] = defaultData();
-    this.save(prof.id);
-    this.saveRoot();
-    return prof;
-  },
-  updateProfile(id: string, patch: Partial<Profile>) { Object.assign(this.profile(id)!, patch); this.saveRoot(); this.emit(); },
-  deleteProfile(id: string) {
-    this.root.profiles = this.root.profiles.filter((p) => p.id !== id);
-    try { localStorage.removeItem(DATA_PREFIX + id); } catch { /* ok */ }
-    delete cache[id];
-    this.root.challenges.forEach((c) => { c.participants = c.participants.filter((x) => x !== id); });
-    if (this.root.activeProfileId === id) this.root.activeProfileId = this.localProfiles()[0]?.id || null;
-    this.saveRoot();
+  /* ---------- conta ---------- */
+  setTheme(t: 'light' | 'dark') {
+    if (!account) return;
+    account.theme = t;
     this.emit();
+    api.updateMe({ theme: t }).catch((e) => toast('Não foi possível salvar o tema: ' + (e as Error).message, 'bad'));
   },
-  setActive(id: string | null) { this.root.activeProfileId = id; this.saveRoot(); this.emit(); },
+  async updateAccount(patch: { name?: string; emoji?: string; color?: string }) {
+    account = await api.updateMe({ ...patch, ...(patch.name !== undefined ? { name: patch.name.trim() } : {}) });
+    this.emit();
+    return account;
+  },
+  async deleteAccount() {
+    await api.deleteAccount();
+    this.signedOut();
+  },
 
   /* ---------- planos (concursos) ---------- */
   plans() { return this.d.plans; },
-  plan(id?: string | null): Plan | null { const d = this.d; return d.plans.find((p) => p.id === (id || d.activePlanId)) || null; },
+  plan(id?: string | null): Plan | null { const d = this.d; return byId(d.plans, id || d.activePlanId); },
   addPlan(p: { name: string; banca?: string; cargo?: string; examDate?: string }) {
     const plan: Plan = {
-      id: U.uid(), name: p.name.trim(), banca: p.banca || '', cargo: p.cargo || '', examDate: p.examDate || '',
+      id: tmpId(), name: p.name.trim(), banca: p.banca || '', cargo: p.cargo || '', examDate: p.examDate || '',
       createdAt: Date.now(), cycle: { items: [], loopStartedAt: Date.now(), loops: 0 },
     };
     this.d.plans.push(plan);
@@ -219,6 +233,7 @@ export const Store = {
   },
   updatePlan(id: string, patch: Partial<Plan>) { Object.assign(this.plan(id)!, patch); this.commit(); },
   deletePlan(id: string) {
+    id = R(id);
     const d = this.d;
     const subIds = d.subjects.filter((s) => s.planId === id).map((s) => s.id);
     d.plans = d.plans.filter((p) => p.id !== id);
@@ -231,7 +246,7 @@ export const Store = {
     if (d.activePlanId === id) d.activePlanId = d.plans[0]?.id || null;
     this.commit();
   },
-  setActivePlan(id: string) { this.d.activePlanId = id; this.commit(); },
+  setActivePlan(id: string) { this.d.activePlanId = R(id); this.commit(); },
   loadExample(planId: string) {
     EXAMPLE_EDITAL.forEach((s, i) => {
       const sub = this.addSubject(planId, { name: s.name, weight: s.weight, color: COLORS[i % COLORS.length] }, true);
@@ -242,14 +257,15 @@ export const Store = {
 
   /* ---------- disciplinas e tópicos ---------- */
   subjects(planId?: string | null) {
-    const pid = planId || this.d.activePlanId;
+    const pid = planId ? R(planId) : this.d.activePlanId;
     return this.d.subjects.filter((s) => s.planId === pid).sort((a, b) => a.order - b.order);
   },
-  subject(id: string | undefined, pid?: string): Subject | null { return id ? this.data(pid).subjects.find((s) => s.id === id) || null : null; },
+  subject(id: string | undefined): Subject | null { return byId(this.d.subjects, id); },
   addSubject(planId: string, s: { name: string; color?: string; weight?: number; difficulty?: number }, silent?: boolean) {
+    planId = R(planId);
     const list = this.subjects(planId);
     const sub: Subject = {
-      id: U.uid(), planId, name: s.name.trim(), color: s.color || COLORS[list.length % COLORS.length],
+      id: tmpId(), planId, name: s.name.trim(), color: s.color || COLORS[list.length % COLORS.length],
       weight: Number(s.weight) || 1, difficulty: C.clampRating(s.difficulty ?? 2), related: [], order: list.length, topics: [], createdAt: Date.now(),
     };
     this.d.subjects.push(sub);
@@ -258,6 +274,7 @@ export const Store = {
   },
   updateSubject(id: string, patch: Partial<Subject>) { Object.assign(this.subject(id)!, patch); this.commit(); },
   deleteSubject(id: string) {
+    id = R(id);
     const d = this.d;
     d.subjects = d.subjects.filter((s) => s.id !== id);
     d.sessions = d.sessions.filter((s) => s.subjectId !== id);
@@ -286,6 +303,8 @@ export const Store = {
   },
   /* disciplinas afins (relação simétrica) */
   setRelated(id: string, relatedIds: string[]) {
+    id = R(id);
+    relatedIds = relatedIds.map(R);
     const subs = this.d.subjects.filter((s) => s.planId === this.subject(id)?.planId);
     subs.forEach((s) => {
       if (s.id === id) { s.related = relatedIds.filter((x) => x !== id); return; }
@@ -296,16 +315,16 @@ export const Store = {
     });
     this.commit();
   },
-  topic(subjectId: string, topicId: string, pid?: string): Topic | null {
-    const s = this.subject(subjectId, pid);
-    return s ? s.topics.find((t) => t.id === topicId) || null : null;
+  topic(subjectId: string, topicId: string): Topic | null {
+    const s = this.subject(subjectId);
+    return s ? byId(s.topics, topicId) : null;
   },
 
   /* roteiro do tópico: troca a lista de partes; com todas feitas, o tópico fica estudado */
   saveRoteiro(subjectId: string, topicId: string, names: string[], done: Set<string>) {
     const t = this.topic(subjectId, topicId);
     if (!t) return;
-    t.steps = buildSteps(t.steps || [], names, new Set([...done].map(stepKey)), U.uid);
+    t.steps = buildSteps(t.steps || [], names, new Set([...done].map(stepKey)), tmpId);
     if (!t.steps.length) delete t.steps;
     else if (!pendingSteps(t).length) t.teoria = true;
     this.commit();
@@ -314,13 +333,13 @@ export const Store = {
   /* Lê tópicos colados do edital (numerados ou não, um por linha ou no mesmo
      parágrafo). As regras ficam em lib/edital.ts. */
   parseTopics(text: string): Topic[] {
-    return parseTopicsText(text).map((t) => ({ id: U.uid(), ...t, teoria: false, revisao: false, questoes: false, notes: '' }));
+    return parseTopicsText(text).map((t) => ({ id: tmpId(), ...t, teoria: false, revisao: false, questoes: false, notes: '' }));
   },
   /* Conteúdo programático inteiro: reconhece as disciplinas sozinho (# continua valendo) */
   parseFullEdital(text: string) {
     return parseEditalText(text).map((b) => ({
       name: b.name,
-      topics: b.topics.map((t) => ({ id: U.uid(), ...t, teoria: false, revisao: false, questoes: false, notes: '' })),
+      topics: b.topics.map((t) => ({ id: tmpId(), ...t, teoria: false, revisao: false, questoes: false, notes: '' })),
     }));
   },
 
@@ -328,8 +347,10 @@ export const Store = {
   addSession(s: Partial<Session> & { markTopic?: boolean; reviewId?: string; createReviews?: boolean }) {
     const d = this.d;
     const { markTopic, reviewId, createReviews, ...rest } = s;
+    // ids guardados fora do Store (cronômetro, tela aberta) podem ser provisórios já trocados
+    (["planId", "subjectId", "topicId"] as const).forEach((k) => { if (rest[k]) rest[k] = R(rest[k]!); });
     const sess: Session = Object.assign({
-      id: U.uid(), planId: d.activePlanId || '', subjectId: '', topicId: '', date: U.today(), startTime: '', minutes: 0,
+      id: tmpId(), planId: d.activePlanId || '', subjectId: '', topicId: '', date: U.today(), startTime: '', minutes: 0,
       type: 'teoria', right: 0, wrong: 0, pageFrom: '', pageTo: '', notes: '', createdAt: Date.now(), source: 'manual',
     } as Session, rest);
     sess.minutes = Math.max(0, Math.round(Number(sess.minutes) || 0));
@@ -353,19 +374,20 @@ export const Store = {
     return sess;
   },
   updateSession(id: string, patch: Partial<Session>) {
-    const s = this.d.sessions.find((x) => x.id === id)!;
+    const s = byId(this.d.sessions, id)!;
     Object.assign(s, patch);
     s.minutes = Math.max(0, Math.round(Number(s.minutes) || 0));
     this.commit();
   },
   deleteSession(id: string) {
+    id = R(id);
     const d = this.d;
     d.sessions = d.sessions.filter((s) => s.id !== id);
     d.reviews = d.reviews.filter((r) => r.sessionId !== id || r.done);
     this.commit();
   },
-  sessions(opts: { planId?: string; from?: string; to?: string; subjectId?: string; topicId?: string; type?: string } = {}, pid?: string) {
-    return this.data(pid).sessions.filter((s) =>
+  sessions(opts: { planId?: string; from?: string; to?: string; subjectId?: string; topicId?: string; type?: string } = {}) {
+    return this.d.sessions.filter((s) =>
       (!opts.planId || s.planId === opts.planId) &&
       (!opts.from || s.date >= opts.from) &&
       (!opts.to || s.date <= opts.to) &&
@@ -382,7 +404,7 @@ export const Store = {
       const dueDate = U.addDays(sess.date, n);
       if (sess.topicId && this.hasPendingReviewNear(sess.subjectId, sess.topicId, dueDate)) return;
       this.d.reviews.push({
-        id: U.uid(), planId: sess.planId, subjectId: sess.subjectId, topicId: sess.topicId || '', sessionId: sess.id,
+        id: tmpId(), planId: sess.planId, subjectId: sess.subjectId, topicId: sess.topicId || '', sessionId: sess.id,
         dueDate, interval: n, step: i + 1, done: false, doneAt: null, createdAt: Date.now(),
       });
     });
@@ -415,7 +437,7 @@ export const Store = {
       return near;
     }
     const r: Review = {
-      id: U.uid(), planId: o.planId, subjectId: o.subjectId, topicId: o.topicId, sessionId: '', dueDate, interval: o.interval, step: o.step,
+      id: tmpId(), planId: o.planId, subjectId: o.subjectId, topicId: o.topicId, sessionId: '', dueDate, interval: o.interval, step: o.step,
       done: false, doneAt: null, createdAt: Date.now(), source: 'cycle', adaptive: true,
       ...(parts.length ? { parts } : {}), ...(o.prevId ? { prevId: o.prevId } : {}),
     };
@@ -423,12 +445,12 @@ export const Store = {
     return r;
   },
   addReview(r: Partial<Review>) {
-    this.d.reviews.push(Object.assign({ id: U.uid(), planId: this.d.activePlanId, done: false, doneAt: null, step: 0, interval: 0, sessionId: '', createdAt: Date.now() }, r) as Review);
+    this.d.reviews.push(Object.assign({ id: tmpId(), planId: this.d.activePlanId, done: false, doneAt: null, step: 0, interval: 0, sessionId: '', createdAt: Date.now() }, r) as Review);
     this.commit();
   },
   /* conclui a revisão; as do ciclo agendam a próxima conforme os acertos (devolvida) */
   completeReview(id: string, silent?: boolean, q: { right?: number; wrong?: number } = {}) {
-    const r = this.d.reviews.find((x) => x.id === id);
+    const r = byId(this.d.reviews, id);
     if (!r) return null;
     if ((q.right || 0) + (q.wrong || 0) > 0) { r.right = q.right || 0; r.wrong = q.wrong || 0; }
     r.done = true; r.doneAt = Date.now();
@@ -446,18 +468,18 @@ export const Store = {
     return next;
   },
   undoReview(id: string) {
-    const r = this.d.reviews.find((x) => x.id === id);
+    const r = byId(this.d.reviews, id);
     if (!r) return;
     r.done = false; r.doneAt = null;
-    this.d.reviews = this.d.reviews.filter((x) => x.prevId !== id || x.done); // a próxima que ela tinha gerado
+    this.d.reviews = this.d.reviews.filter((x) => x.prevId !== r.id || x.done); // a próxima que ela tinha gerado
     this.commit();
   },
   postponeReview(id: string, days: number) {
-    const r = this.d.reviews.find((x) => x.id === id);
+    const r = byId(this.d.reviews, id);
     if (r) { r.dueDate = U.addDays(U.today() > r.dueDate ? U.today() : r.dueDate, days); this.commit(); }
   },
-  deleteReview(id: string) { this.d.reviews = this.d.reviews.filter((r) => r.id !== id); this.commit(); },
-  reviews(planId?: string) { const pid = planId || this.d.activePlanId; return this.d.reviews.filter((r) => r.planId === pid); },
+  deleteReview(id: string) { this.d.reviews = this.d.reviews.filter((r) => r.id !== R(id)); this.commit(); },
+  reviews(planId?: string) { const pid = planId ? R(planId) : this.d.activePlanId; return this.d.reviews.filter((r) => r.planId === pid); },
   pendingReviews(planId?: string, until?: string) {
     until = until || U.today();
     return this.reviews(planId).filter((r) => !r.done && r.dueDate <= until!).sort((a, b) => a.dueDate.localeCompare(b.dueDate));
@@ -507,7 +529,7 @@ export const Store = {
     const related: C.Related = Object.fromEntries(subs.map((s) => [s.id, s.related || []]));
     const clean = Object.fromEntries(subs.map((s) => [s.id, Math.max(0, Math.round(counts[s.id] || 0))]));
     const seq = C.buildSequence(clean, Math.max(0, Math.round(review)), { related, order: subs.map((s) => s.id) });
-    plan.cycle.items = C.sequenceToItems(seq, config.blockMinutes, U.uid);
+    plan.cycle.items = C.sequenceToItems(seq, config.blockMinutes, tmpId);
     plan.cycle.config = config;
     plan.cycle.loopStartedAt = Date.now();
     this.commit();
@@ -528,7 +550,7 @@ export const Store = {
   },
   moveCycleItem(planId: string, id: string, dir: number) {
     const items = this.plan(planId)!.cycle.items;
-    const i = items.findIndex((x) => x.id === id);
+    const i = items.findIndex((x) => x.id === R(id));
     if (i >= 0) this.reorderCycle(planId, i, i + dir);
   },
   removeCycleItem(planId: string, id: string) {
@@ -553,7 +575,7 @@ export const Store = {
   logCycle(planId: string, e: Omit<CycleLogEntry, 'id' | 'at' | 'loop'>) {
     const p = this.plan(planId)!;
     const log = (p.cycle.log = p.cycle.log || []);
-    log.push({ id: U.uid(), at: Date.now(), loop: p.cycle.loops || 0, ...e });
+    log.push({ id: tmpId(), at: Date.now(), loop: p.cycle.loops || 0, ...e });
     if (log.length > 3000) p.cycle.log = log.slice(-3000);
   },
   /* fecha o bloco atual; se era o último, termina a volta */
@@ -590,14 +612,14 @@ export const Store = {
   skipCycleBlock(planId: string) { return this.closeCycleBlock(planId, 'skip'); },
   /* revisão feita num bloco de Revisão/Questões, com questões opcionais */
   completeCycleReview(planId: string, reviewId: string, q: { right?: number; wrong?: number } = {}) {
-    const r = this.d.reviews.find((x) => x.id === reviewId);
+    const r = byId(this.d.reviews, reviewId);
     if (!r) return null;
     const right = Math.max(0, Math.round(Number(q.right) || 0)), wrong = Math.max(0, Math.round(Number(q.wrong) || 0));
     if (right || wrong) {
       r.right = right; r.wrong = wrong;
       // entra nas estatísticas de acerto como uma sessão de revisão sem tempo
       this.d.sessions.push({
-        id: U.uid(), planId: r.planId, subjectId: r.subjectId, topicId: r.topicId, date: U.today(), startTime: '', minutes: 0,
+        id: tmpId(), planId: r.planId, subjectId: r.subjectId, topicId: r.topicId, date: U.today(), startTime: '', minutes: 0,
         type: 'revisao', right, wrong, pageFrom: '', pageTo: '', notes: '', createdAt: Date.now(), source: 'ciclo',
       });
     }
@@ -641,20 +663,20 @@ export const Store = {
   upsert<K extends 'events' | 'schedule' | 'simulados' | 'essays' | 'essayThemes'>(collection: K, item: Partial<ProfileData[K][number]> & { id?: string }) {
     const arr = this.d[collection] as { id: string }[];
     if (item.id) {
-      const i = arr.findIndex((x) => x.id === item.id);
+      const i = arr.findIndex((x) => x.id === R(item.id!));
       if (i >= 0) { arr[i] = Object.assign(arr[i], item); this.commit(); return arr[i]; }
     }
-    const obj = Object.assign({ id: U.uid(), createdAt: Date.now() }, item);
+    const obj = Object.assign({ id: tmpId(), createdAt: Date.now() }, item);
     arr.push(obj as { id: string });
     this.commit();
     return obj;
   },
   remove(collection: 'events' | 'schedule' | 'simulados' | 'essays' | 'essayThemes', id: string) {
-    (this.d as unknown as Record<string, { id: string }[]>)[collection] = (this.d[collection] as { id: string }[]).filter((x) => x.id !== id);
+    (this.d as unknown as Record<string, { id: string }[]>)[collection] = (this.d[collection] as { id: string }[]).filter((x) => x.id !== R(id));
     this.commit();
   },
   /* redações */
-  essay(id: string) { return this.d.essays.find((e) => e.id === id) || null; },
+  essay(id: string) { return byId(this.d.essays, id); },
   updateEssay(id: string, patch: Partial<Essay>, touch = true) {
     const e = this.essay(id);
     if (!e) return;
@@ -664,24 +686,24 @@ export const Store = {
   addCorrection(id: string, c: Omit<EssayCorrection, 'id' | 'createdAt'>) {
     const e = this.essay(id);
     if (!e) return;
-    e.corrections.push({ id: U.uid(), createdAt: Date.now(), ...c });
+    e.corrections.push({ id: tmpId(), createdAt: Date.now(), ...c });
     e.status = 'corrigida';
     this.commit();
   },
   removeCorrection(id: string, cid: string) {
     const e = this.essay(id);
     if (!e) return;
-    e.corrections = e.corrections.filter((c) => c.id !== cid);
+    e.corrections = e.corrections.filter((c) => c.id !== R(cid));
     if (!e.corrections.length && e.status === 'corrigida') e.status = 'concluida';
     this.commit();
   },
   /* agendamentos do cronograma */
   addEvents(list: Omit<CalendarEvent, 'id' | 'createdAt'>[]) {
-    list.forEach((e) => this.d.events.push({ id: U.uid(), createdAt: Date.now(), ...e } as CalendarEvent));
+    list.forEach((e) => this.d.events.push({ id: tmpId(), createdAt: Date.now(), ...e } as CalendarEvent));
     this.commit();
   },
   setEventDone(id: string, done: boolean) {
-    const ev = this.d.events.find((x) => x.id === id);
+    const ev = byId(this.d.events, id);
     if (ev) { ev.done = done; this.commit(); }
   },
   /* Preenche os horários fixos com as disciplinas do ciclo, a partir da etapa atual.
@@ -703,7 +725,7 @@ export const Store = {
           if (it.kind === 'review') title = 'Revisão/Questões';
         }
         d.events.push({
-          id: U.uid(), createdAt: Date.now(), date: day, time: b.start, endTime: b.end, type: 'estudo', subjectId: sid, topicId: '',
+          id: tmpId(), createdAt: Date.now(), date: day, time: b.start, endTime: b.end, type: 'estudo', subjectId: sid, topicId: '',
           title: title || this.subject(sid)?.name || 'Estudo', notes: '', notify: false, done: false, generated: true,
         });
         n++;
@@ -714,7 +736,7 @@ export const Store = {
   },
   /* horários da semana */
   addScheduleBlocks(list: Omit<ScheduleBlock, 'id' | 'createdAt'>[]) {
-    list.forEach((b) => this.d.schedule.push({ id: U.uid(), createdAt: Date.now(), ...b } as ScheduleBlock));
+    list.forEach((b) => this.d.schedule.push({ id: tmpId(), createdAt: Date.now(), ...b } as ScheduleBlock));
     this.commit();
   },
   clearSchedule() { this.d.schedule = []; this.commit(); },
@@ -728,29 +750,25 @@ export const Store = {
   /* ---------- notificações internas ---------- */
   pushNotif(title: string, body = '') {
     const d = this.d; if (!d) return;
-    d.notifications.unshift({ id: U.uid(), title, body, at: Date.now(), read: false });
+    d.notifications.unshift({ id: tmpId(), title, body, at: Date.now(), read: false });
     d.notifications = d.notifications.slice(0, 60);
     this.commit();
   },
   markNotifsRead() { this.d.notifications.forEach((n) => { n.read = true; }); this.commit(); },
   clearNotifs() { this.d.notifications = []; this.commit(); },
 
-  /* ---------- desafios entre perfis ---------- */
-  addChallenge(c: Omit<Challenge, 'id' | 'createdAt'>) { this.root.challenges.push({ id: U.uid(), createdAt: Date.now(), ...c } as Challenge); this.saveRoot(); this.emit(); },
-  deleteChallenge(id: string) { this.root.challenges = this.root.challenges.filter((c) => c.id !== id); this.saveRoot(); this.emit(); },
-
   /* ---------- estatísticas ---------- */
   minutesByDate(sessions: Session[]) { const m: Record<string, number> = {}; sessions.forEach((s) => { m[s.date] = (m[s.date] || 0) + s.minutes; }); return m; },
-  streak(pid?: string) {
-    const m = this.minutesByDate(this.data(pid).sessions);
+  streak() {
+    const m = this.minutesByDate(this.d.sessions);
     let day = U.today();
     if (!m[day]) day = U.addDays(day, -1);
     let n = 0;
     while (m[day] > 0) { n++; day = U.addDays(day, -1); }
     return n;
   },
-  maxStreak(pid?: string) {
-    const days = Object.keys(this.minutesByDate(this.data(pid).sessions)).sort();
+  maxStreak() {
+    const days = Object.keys(this.minutesByDate(this.d.sessions)).sort();
     let best = 0, cur = 0, prev: string | null = null;
     days.forEach((d) => { cur = prev && U.diffDays(prev, d) === 1 ? cur + 1 : 1; best = Math.max(best, cur); prev = d; });
     return best;
@@ -777,11 +795,11 @@ export const Store = {
   },
 
   /* conquistas calculadas a partir dos dados de um perfil */
-  achievements(pid?: string) {
-    const d = this.data(pid);
+  achievements() {
+    const d = this.d;
     const t = this.totals(d.sessions);
     const hours = t.minutes / 60;
-    const maxS = this.maxStreak(pid);
+    const maxS = this.maxStreak();
     const reviewsDone = d.reviews.filter((r) => r.done).length;
     let bestEdital = 0;
     d.plans.forEach((p) => {
@@ -807,50 +825,40 @@ export const Store = {
     ];
   },
 
-  /* ---------- backup ---------- */
+  /* ---------- backup ----------
+     Mesmo formato da versão original (root + data por perfil), então o arquivo
+     exportado aqui também abre em versões antigas e vice-versa. */
   exportAll() {
-    const out = { app: 'marca-texto', schema: SCHEMA, exportedAt: new Date().toISOString(), root: this.root, data: {} as Record<string, ProfileData> };
-    this.root.profiles.forEach((p) => { out.data[p.id] = this.data(p.id); });
-    return JSON.stringify(out, null, 1);
+    const me = this.me;
+    const root = {
+      version: SCHEMA, activeProfileId: me.id, theme: me.theme, challenges: [],
+      profiles: [{ id: me.id, name: me.name, emoji: me.emoji || '', color: me.color || PROFILE_COLORS[0], pin: '', createdAt: me.createdAt, imported: false }],
+    };
+    return JSON.stringify({ app: 'marca-texto', schema: SCHEMA, exportedAt: new Date().toISOString(), root, data: { [me.id]: this.d } }, null, 1);
   },
-  importAll(json: string) {
-    const obj = JSON.parse(json);
-    if (obj.app !== 'marca-texto' || !obj.root || !obj.data) throw new Error('Arquivo não é um backup do Marca-Texto.');
-    Object.keys(cache).forEach((k) => delete cache[k]);
-    try { Object.keys(localStorage).filter((k) => k.startsWith(DATA_PREFIX)).forEach((k) => localStorage.removeItem(k)); } catch { /* ok */ }
-    this.root = obj.root;
-    if (!this.root.challenges) this.root.challenges = [];
-    Object.keys(obj.data).forEach((pid) => { cache[pid] = obj.data[pid]; safeSet(DATA_PREFIX + pid, JSON.stringify(obj.data[pid])); });
-    this.saveRoot();
-    this.load();
-    this.emit();
+  /* perfis de um arquivo de backup (os importados de outro aparelho ficam de fora) */
+  backupProfiles(json: string): BackupProfile[] {
+    let obj;
+    try { obj = JSON.parse(json); } catch { throw new Error('O arquivo não é um JSON válido.'); }
+    if (obj?.app !== 'marca-texto' || !obj.root || !obj.data) throw new Error('Arquivo não é um backup do Marca-Texto.');
+    const profiles: { id: string; name: string; imported?: boolean }[] = Array.isArray(obj.root.profiles) ? obj.root.profiles : [];
+    const list = profiles.filter((p) => !p.imported && obj.data[p.id]).map((p) => ({ id: p.id, name: p.name || 'Perfil', data: obj.data[p.id] }));
+    if (!list.length) throw new Error('O backup não tem dados de nenhum perfil.');
+    const active = obj.root.activeProfileId;
+    return list.sort((a, b) => (b.id === active ? 1 : 0) - (a.id === active ? 1 : 0));
   },
-  /* Exporta só o necessário para outra pessoa competir com você em outro aparelho */
-  exportProfileForRanking(pid: string) {
-    const p = this.profile(pid)!, d = this.data(pid);
-    const slim = Object.assign(defaultData(), {
-      settings: { dailyGoalMin: d.settings.dailyGoalMin, weeklyGoalMin: d.settings.weeklyGoalMin },
-      plans: d.plans, subjects: d.subjects, sessions: d.sessions,
-      reviews: d.reviews.map((r) => ({ id: r.id, done: r.done, planId: r.planId, subjectId: r.subjectId, topicId: r.topicId, dueDate: r.dueDate })),
-      simulados: d.simulados, essays: d.essays.map((e) => ({ id: e.id, title: e.title, status: e.status, createdAt: e.createdAt })), essayThemes: [],
-    });
-    return JSON.stringify({ app: 'marca-texto', kind: 'competidor', exportedAt: new Date().toISOString(), profile: { id: p.id, name: p.name, emoji: p.emoji, color: p.color }, data: slim });
+  /* troca todos os dados da conta pelos de um perfil do backup */
+  async importBackup(data: ProfileData) {
+    await Sync.idle();
+    Sync.stop();
+    try { await api.importData(data); } finally { await this.reload(); }
   },
-  importCompetitor(json: string) {
-    const obj = JSON.parse(json);
-    if (obj.app !== 'marca-texto' || obj.kind !== 'competidor') throw new Error('Este arquivo não é um perfil de competidor do Marca-Texto.');
-    const local = this.profile(obj.profile.id);
-    if (local && !local.imported) throw new Error('Esse perfil já existe neste aparelho como perfil local.');
-    if (local) Object.assign(local, obj.profile, { imported: true, importedAt: Date.now() });
-    else this.root.profiles.push(Object.assign({}, obj.profile, { imported: true, importedAt: Date.now(), createdAt: Date.now() }));
-    obj.data.settings = deepMerge(defaultSettings(), obj.data.settings || {});
-    cache[obj.profile.id] = obj.data;
-    safeSet(DATA_PREFIX + obj.profile.id, JSON.stringify(obj.data));
-    this.saveRoot();
-    this.emit();
-    return obj.profile as Profile;
+  /* apaga planos, sessões, revisões etc. (a conta continua) */
+  async resetData() {
+    await Sync.idle();
+    Sync.stop();
+    try { await api.resetData(); } finally { await this.reload(); }
   },
-  resetProfileData(pid: string) { cache[pid] = defaultData(); this.save(pid); },
 };
 
 export type StoreType = typeof Store;

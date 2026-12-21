@@ -36,7 +36,7 @@ const SECTIONS: Section[] = [
       { h: 'Do zero ao primeiro bloco' },
       {
         steps: [
-          '**Crie seu perfil**: nome, ícone e cor. O PIN de 4 dígitos é opcional e serve para separar pessoas que usam o mesmo aparelho.',
+          '**Crie sua conta**: nome, e-mail, senha, ícone e cor. Com ela, os dados aparecem em qualquer aparelho em que você entrar.',
           '**Crie um plano**: nome do concurso, cargo, banca e data da prova (deixe a data em branco se o edital não saiu). Marque "Começar com um edital de exemplo" se quiser ver o app funcionando antes.',
           '**Monte o edital**: em Edital verticalizado, clique em "Colar edital" e cole o conteúdo programático do PDF. O app separa disciplinas e tópicos.',
           '**Dê peso e dificuldade** a cada disciplina e gere o ciclo em Plano e ciclo > Ciclo de estudos > Gerar ciclo.',
@@ -48,7 +48,7 @@ const SECTIONS: Section[] = [
       { h: 'Palavras que o app usa' },
       {
         table: [
-          ['Perfil', 'Uma pessoa. Cada perfil tem os próprios planos, sessões, revisões e redações.'],
+          ['Conta', 'Uma pessoa, com e-mail e senha. Cada conta tem os próprios planos, sessões, revisões e redações.'],
           ['Plano', 'Um concurso: edital, disciplinas, ciclo e data da prova. Você pode ter vários e trocar quando quiser.'],
           ['Disciplina', 'Matéria do edital, com peso na prova, dificuldade e cor.'],
           ['Tópico', 'Item do conteúdo programático, com as marcas Teoria, Revisão e Questões.'],
@@ -59,7 +59,7 @@ const SECTIONS: Section[] = [
           ['Revisão', 'Data marcada para voltar a um tópico e testar se você ainda lembra.'],
         ],
       },
-      { tip: 'Seus dados ficam guardados só neste navegador. Exporte um backup de vez em quando em Configurações > Backup e dados.' },
+      { tip: 'Seus dados ficam guardados na sua conta, no servidor. Se a conexão cair, as alterações esperam nesta aba e são enviadas quando ela voltar.' },
     ],
   },
   {
@@ -81,7 +81,8 @@ const SECTIONS: Section[] = [
           '**Chip do cronômetro**: aparece quando há um cronômetro rodando. Clique para voltar a ele. O tempo também aparece no título da aba.',
           '**Lua**: alterna entre tema claro e escuro.',
           '**Sino**: notificações do app. Mostra um aviso quando os lembretes estão desligados.',
-          '**Avatar**: troca de perfil, cria perfil, edita o seu, abre a competição e o gerenciamento de perfis e backup.',
+          '**Avatar**: edita o seu perfil, abre a competição, a conta e o backup, e sai da conta.',
+          '**Salvando... / Sem conexão**: aparece enquanto as alterações vão para o servidor ou quando ele não responde. Clique para tentar de novo.',
         ],
       },
       { h: 'No celular' },
@@ -104,7 +105,7 @@ const SECTIONS: Section[] = [
           '**Agenda de hoje**: horários fixos, agendamentos do cronograma e o dia da prova.',
           '**Ciclo de estudos**: a volta atual e os próximos quatro blocos.',
           '**Constância**: um mapa das últimas 22 semanas. Quanto mais escuro, mais você estudou no dia.',
-          '**Ranking da semana**: horas de cada perfil deste aparelho.',
+          '**Desafios**: os desafios em andamento, quem está na frente e a sua posição.',
         ],
       },
     ],
@@ -482,28 +483,28 @@ const SECTIONS: Section[] = [
   },
   {
     id: 'competicao', group: 'Acompanhar', title: 'Competição', icon: 'trofeu', link: { href: '/competicao', label: 'Abrir Competição' },
-    summary: 'Ranking, duelo, desafios e conquistas entre perfis.',
+    summary: 'Desafios entre contas, seus números e conquistas.',
     blocks: [
       {
         list: [
-          '**Ranking**: compara os perfis por horas, questões, acertos, dias estudados ou sessões.',
-          '**Duelo dos últimos 7 dias**: dia a dia, em negrito quem mais estudou.',
-          '**Desafios**: nome, medida, meta opcional, início, fim e participantes. Ex.: quem estuda mais horas até sexta.',
+          '**Seus números**: tempo, questões, acertos e dias seguidos de hoje, da semana, do mês ou de todo o período.',
+          '**Desafios**: nome, medida (horas, questões, acertos, dias ou sessões), meta opcional, início, fim e os e-mails de quem vai competir. Ex.: quem estuda mais horas até sexta.',
+          '**Ranking de cada desafio**: calculado pelo servidor com as sessões de estudo de cada participante no período.',
           '**Conquistas**: medalhas por marcas de estudo. Passe o mouse para ver o que cada uma pede.',
         ],
       },
-      { h: 'Competir com alguém de outro aparelho' },
-      'Como os dados ficam no navegador, vocês trocam arquivos: clique em "Exportar meu placar", mande o arquivo para a pessoa e importe o dela em "Importar competidor". Importe de novo sempre que quiser atualizar o placar. O perfil importado só aparece na competição, não dá para estudar nele.',
+      { h: 'Como convidar alguém' },
+      'A pessoa cria a própria conta no Marca-Texto. Depois, ao criar o desafio, informe o e-mail dela. Quem criou o desafio pode excluí-lo; os convidados podem sair dele.',
     ],
   },
 
   /* ---------------- ajustes ---------------- */
   {
     id: 'config', group: 'Ajustes', title: 'Configurações', icon: 'config', link: { href: '/config', label: 'Abrir Configurações' },
-    summary: 'Perfis, revisões, pomodoro, notificações, IA e backup.',
+    summary: 'Conta, revisões, pomodoro, notificações, IA e backup.',
     blocks: [
-      { h: 'Perfis' },
-      'Crie, edite e exclua perfis deste aparelho. Cada um tem os próprios dados. O PIN é só uma trava simples, não uma senha forte. Troque de perfil pelo avatar no topo.',
+      { h: 'Conta' },
+      'Edite nome, ícone e cor, troque a senha, saia da conta ou exclua a conta com todos os dados dela.',
       { h: 'Estudo e revisões' },
       'Liga ou desliga as revisões automáticas das sessões e define os intervalos (ex.: "1, 7, 30"). Também guarda os padrões do pomodoro e os caracteres por linha da folha de redação. As revisões adaptativas do ciclo não usam esses intervalos.',
       { h: 'Notificações' },
@@ -515,14 +516,13 @@ const SECTIONS: Section[] = [
         ],
       },
       { h: 'Inteligência artificial' },
-      'Escolha o provedor (Claude, OpenAI ou Google Gemini), o modelo e cole a sua chave de API. "Testar" confere a conexão. A IA é usada para gerar roteiros de tópicos e corrigir redações. O texto vai direto deste navegador para o provedor, que cobra o uso na sua conta.',
+      'Escolha o provedor (Claude, OpenAI ou Google Gemini), o modelo e cole a sua chave de API. "Testar" confere a conexão. A IA é usada para gerar roteiros de tópicos e corrigir redações. A chave fica salva na sua conta; o texto vai direto deste navegador para o provedor, que cobra o uso na sua conta do provedor.',
       { h: 'Backup e dados' },
       {
         list: [
-          '**Exportar backup completo**: um arquivo com todos os perfis. Serve também para levar tudo para outro aparelho.',
-          '**Restaurar backup**: substitui todos os dados deste aparelho pelos do arquivo.',
-          '**Zerar os dados do meu perfil**: apaga planos, sessões, revisões, simulados e redações, mas mantém o perfil.',
-          '**Apagar tudo deste aparelho**: remove todos os perfis e dados. Não tem volta.',
+          '**Exportar backup completo**: um arquivo JSON com todos os dados da conta.',
+          '**Restaurar backup**: substitui os dados da conta pelos do arquivo. Aceita também os backups da versão antiga, que guardava tudo no navegador; se o arquivo tiver vários perfis, você escolhe qual importar.',
+          '**Zerar os dados da minha conta**: apaga planos, sessões, revisões, simulados e redações, mas mantém a conta.',
         ],
       },
     ],
@@ -562,11 +562,11 @@ const SECTIONS: Section[] = [
       { h: 'Como mudo a ordem dos tópicos?' },
       'Arraste pelos pontinhos no Edital verticalizado, sem busca nem filtro ativos. O ciclo segue essa ordem.',
       { h: 'Meus dados ficam salvos onde?' },
-      'Só neste navegador. Limpar os dados do navegador apaga tudo. Exporte um backup de vez em quando e use o arquivo para levar os dados para outro aparelho.',
+      'Na sua conta, no servidor. Entre com o mesmo e-mail em outro aparelho e os dados estão lá. Quem usava a versão antiga (dados no navegador) pode importar o backup em Configurações > Backup e dados.',
       { h: 'Posso usar no celular?' },
-      'Sim. Abra no navegador do celular e escolha "Adicionar à tela inicial". Lembre que os dados do celular e do computador são separados: use o backup para levar de um para o outro.',
+      'Sim. Abra no navegador do celular, entre com a sua conta e escolha "Adicionar à tela inicial". Os dados são os mesmos do computador.',
       { h: 'Duas pessoas podem usar o mesmo aparelho?' },
-      'Sim, cada uma com o próprio perfil. Os dados não se misturam e as duas aparecem na Competição.',
+      'Sim, cada uma com a própria conta: uma sai (pelo avatar) e a outra entra. Os dados não se misturam, e as duas podem competir num desafio.',
     ],
   },
 ];

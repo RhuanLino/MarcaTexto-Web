@@ -1,6 +1,6 @@
 'use client';
 
-/* Configurações: perfis, estudo, notificações, IA e backup.
+/* Configurações: conta, estudo, notificações, IA e backup.
    Cada aba tem sua rota (/config/estudo, /config/ia...), como na versão original. */
 
 import { useState } from 'react';
@@ -10,15 +10,17 @@ import { Timer } from '@/lib/timer';
 import { useStore } from '@/lib/useStore';
 import { toast } from '@/lib/toast';
 import { AI, PROVIDERS, type Provider } from '@/lib/ai';
+import { api } from '@/lib/api';
 import { notifyPermission, requestNotify, show } from '@/lib/notify';
 import * as U from '@/lib/utils';
+import { ImportBackupButton } from '../BackupImport';
 import { useDialogs } from '../Dialogs';
 import { Icon } from '../Icon';
 import { Avatar } from '../ui';
 import Link from 'next/link';
 
-export type ConfigTab = 'perfis' | 'estudo' | 'notificacoes' | 'ia' | 'backup';
-const TABS: [ConfigTab, string][] = [['perfis', 'Perfis'], ['estudo', 'Estudo e revisões'], ['notificacoes', 'Notificações'], ['ia', 'Inteligência artificial'], ['backup', 'Backup e dados']];
+export type ConfigTab = 'conta' | 'estudo' | 'notificacoes' | 'ia' | 'backup';
+const TABS: [ConfigTab, string][] = [['conta', 'Conta'], ['estudo', 'Estudo e revisões'], ['notificacoes', 'Notificações'], ['ia', 'Inteligência artificial'], ['backup', 'Backup e dados']];
 
 export function Config({ tab }: { tab: ConfigTab }) {
   useStore();
@@ -31,7 +33,7 @@ export function Config({ tab }: { tab: ConfigTab }) {
         {TABS.map(([id, l]) => <button key={id} className={tab === id ? 'on' : ''} onClick={() => router.push('/config/' + id)}>{l}</button>)}
       </div>
       <div style={{ maxWidth: 820 }}>
-        {tab === 'perfis' && <Perfis />}
+        {tab === 'conta' && <Conta />}
         {tab === 'estudo' && <Estudo />}
         {tab === 'notificacoes' && <Notificacoes />}
         {tab === 'ia' && <IA />}
@@ -41,52 +43,71 @@ export function Config({ tab }: { tab: ConfigTab }) {
   );
 }
 
-/* ---------- perfis ---------- */
-function Perfis() {
+/* ---------- conta ---------- */
+function Conta() {
   const dialogs = useDialogs();
-  const me = Store.me!;
+  const router = useRouter();
+  const me = Store.me;
+  const [pw, setPw] = useState({ current: '', next: '', confirm: '' });
+  const [busy, setBusy] = useState(false);
 
-  const del = async (id: string) => {
-    const p = Store.profile(id);
-    if (!p || !(await dialogs.askPin(p))) return;
-    const ok = await dialogs.confirm('Excluir o perfil ' + p.name + ' e todos os dados dele? Isso não pode ser desfeito. Exporte um backup antes, se quiser guardar.', { danger: true, ok: 'Excluir perfil' });
+  const changePassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (pw.next.length < 8) { toast('A nova senha precisa ter pelo menos 8 caracteres.', 'bad'); return; }
+    if (pw.next !== pw.confirm) { toast('As senhas novas não conferem.', 'bad'); return; }
+    setBusy(true);
+    try { await api.changePassword(pw.current, pw.next); setPw({ current: '', next: '', confirm: '' }); toast('Senha trocada.', 'ok'); }
+    catch (err) { toast((err as Error).message, 'bad'); }
+    setBusy(false);
+  };
+  const logout = async () => {
+    if (Timer.active && !(await dialogs.confirm('Há um cronômetro em andamento. Sair da conta vai descartá-lo. Continuar?', { danger: true, ok: 'Sair e descartar' }))) return;
+    Timer.reset();
+    await Store.logout();
+    router.push('/painel');
+  };
+  const del = async () => {
+    const ok = await dialogs.confirm('Excluir a conta ' + me.email + ' e todos os dados dela no servidor? Isso não pode ser desfeito. Exporte um backup antes, se quiser guardar.', { danger: true, ok: 'Excluir conta' });
     if (!ok) return;
-    if (Timer.active && Timer.state!.profileId === p.id) Timer.reset();
-    Store.deleteProfile(p.id);
-    toast('Perfil excluído.');
+    try { Timer.reset(); await Store.deleteAccount(); toast('Conta excluída.'); router.push('/painel'); }
+    catch (err) { toast((err as Error).message, 'bad'); }
   };
 
   return (
-    <section className="panel">
-      <div className="panel-head">
-        <h2>Perfis neste aparelho</h2>
-        <span className="spacer" />
-        <button className="btn primary" onClick={() => dialogs.openProfile()}><Icon name="plus" />Novo perfil</button>
-      </div>
-      <p className="muted small" style={{ marginTop: -6 }}>Cada perfil tem os próprios planos, sessões, revisões e redações. Todos aparecem no ranking da competição.</p>
-      <ul className="list">
-        {Store.localProfiles().map((p) => {
-          const data = Store.data(p.id);
-          const t = Store.totals(data.sessions);
-          return (
-            <li key={p.id}>
-              <Avatar p={p} />
-              <div className="grow">
-                <div className="title">
-                  {p.name}
-                  {p.id === me.id && <> <span className="chip mark">em uso</span></>}
-                  {p.pin && <> <span className="chip">PIN</span></>}
-                </div>
-                <div className="meta">{U.fmtMin(t.minutes)} estudados, {U.plural(data.plans.length, 'plano', 'planos')}</div>
-              </div>
-              {p.id !== me.id && <button className="btn sm" onClick={() => dialogs.switchProfile(p.id)}>Usar</button>}
-              <button className="btn sm ghost" aria-label="Editar" onClick={() => dialogs.openProfile(p)}><Icon name="edit" /></button>
-              <button className="btn sm ghost" aria-label="Excluir" onClick={() => del(p.id)}><Icon name="trash" /></button>
-            </li>
-          );
-        })}
-      </ul>
-    </section>
+    <div className="stack">
+      <section className="panel">
+        <div className="panel-head">
+          <h2>Sua conta</h2>
+          <span className="spacer" />
+          <button className="btn" onClick={() => dialogs.openProfile()}><Icon name="edit" />Editar perfil</button>
+        </div>
+        <ul className="list">
+          <li>
+            <Avatar p={me} />
+            <div className="grow">
+              <div className="title">{me.name}</div>
+              <div className="meta">{me.email}{me.createdAt ? ', conta criada em ' + U.fmtDate(new Date(me.createdAt).toISOString().slice(0, 10)) : ''}</div>
+            </div>
+            <button className="btn sm" onClick={logout}>Sair</button>
+          </li>
+        </ul>
+        <p className="muted small" style={{ marginBottom: 0 }}>Seus planos, sessões, revisões e redações ficam guardados no servidor e aparecem em qualquer aparelho em que você entrar com este e-mail.</p>
+      </section>
+      <form className="panel stack" onSubmit={changePassword}>
+        <h2 className="section-title" style={{ margin: 0 }}>Trocar senha</h2>
+        <div className="form-grid">
+          <label className="field full"><span>Senha atual</span><input className="input" type="password" required autoComplete="current-password" value={pw.current} onChange={(e) => setPw({ ...pw, current: e.target.value })} /></label>
+          <label className="field"><span>Nova senha</span><input className="input" type="password" required minLength={8} autoComplete="new-password" value={pw.next} onChange={(e) => setPw({ ...pw, next: e.target.value })} /></label>
+          <label className="field"><span>Repita a nova senha</span><input className="input" type="password" required autoComplete="new-password" value={pw.confirm} onChange={(e) => setPw({ ...pw, confirm: e.target.value })} /></label>
+        </div>
+        <div className="row end"><button className="btn primary" type="submit" disabled={busy}>{busy ? 'Salvando...' : 'Trocar senha'}</button></div>
+      </form>
+      <section className="panel stack" style={{ borderColor: 'color-mix(in srgb, var(--bad) 35%, var(--line))' }}>
+        <h2 className="section-title" style={{ margin: 0 }}>Excluir conta</h2>
+        <p className="small" style={{ margin: 0 }}>Apaga a conta e, junto, todos os dados dela no servidor.</p>
+        <div className="row"><button className="btn danger" onClick={del}>Excluir minha conta</button></div>
+      </section>
+    </div>
   );
 }
 
@@ -255,7 +276,7 @@ function IA() {
           </label>
           <label className="field full"><span>Chave de API</span>
             <input className="input" type="password" value={f.apiKey} placeholder={P.keyHint} autoComplete="off" onChange={(e) => set({ apiKey: e.target.value })} />
-            <small>Fica salva só neste navegador, no seu perfil. Não use este recurso em computador compartilhado.</small>
+            <small>Fica salva na sua conta, junto com as outras configurações. Quem tiver acesso à conta pode usá-la.</small>
           </label>
         </div>
         <div className="row end">
@@ -272,25 +293,14 @@ function IA() {
 function Backup() {
   const dialogs = useDialogs();
   const router = useRouter();
-  let bytes = 0;
-  try { Object.keys(localStorage).filter((k) => k.startsWith('mt_')).forEach((k) => { bytes += (localStorage.getItem(k) || '').length * 2; }); } catch { /* ok */ }
+  const [busy, setBusy] = useState(false);
 
-  const restore = async () => {
-    const file = await U.pickFile('.json,application/json');
-    if (!file) return;
-    if (!(await dialogs.confirm('Restaurar o backup substitui todos os perfis e dados atuais deste aparelho. Continuar?', { danger: true, ok: 'Restaurar' }))) return;
-    try { Timer.reset(); Store.importAll(file.text); toast('Backup restaurado.', 'ok'); router.push('/painel'); }
-    catch (err) { toast((err as Error).message, 'bad'); }
-  };
   const reset = async () => {
-    const me = Store.me!;
-    if (!(await dialogs.confirm('Apagar planos, sessões, revisões, simulados e redações do perfil ' + me.name + '? O perfil continua existindo.', { danger: true, ok: 'Zerar dados' }))) return;
-    Timer.reset(); Store.resetProfileData(me.id); toast('Dados do perfil apagados.'); router.push('/painel');
-  };
-  const wipe = async () => {
-    if (!(await dialogs.confirm('Apagar todos os perfis e dados deste aparelho? Isso não pode ser desfeito.', { danger: true, ok: 'Apagar tudo' }))) return;
-    try { Object.keys(localStorage).filter((k) => k.startsWith('mt_')).forEach((k) => localStorage.removeItem(k)); } catch { /* ok */ }
-    window.location.replace(window.location.origin); // recarrega para limpar os dados em memória
+    if (!(await dialogs.confirm('Apagar planos, sessões, revisões, simulados e redações da sua conta? A conta continua existindo.', { danger: true, ok: 'Zerar dados' }))) return;
+    setBusy(true);
+    try { Timer.reset(); await Store.resetData(); toast('Dados apagados.'); router.push('/painel'); }
+    catch (err) { toast((err as Error).message, 'bad'); }
+    setBusy(false);
   };
 
   return (
@@ -298,18 +308,18 @@ function Backup() {
       <section className="panel stack">
         <h2 className="section-title" style={{ margin: 0 }}>Backup</h2>
         <p className="small" style={{ margin: 0 }}>
-          Os dados ficam guardados neste navegador ({(bytes / 1024).toFixed(0)} KB usados). Limpar os dados do navegador apaga tudo, então exporte um backup de vez em quando. O arquivo também serve para levar os dados para outro aparelho.
+          Os dados ficam guardados na sua conta, no servidor. O backup é um arquivo JSON com tudo isso, para guardar uma cópia ou levar para outra conta.
+          Ele também aceita os backups exportados pela versão antiga do Marca-Texto, que guardava os dados no navegador.
         </p>
         <div className="row">
           <button className="btn primary" onClick={() => U.download('marca-texto-backup-' + U.today() + '.json', Store.exportAll())}><Icon name="download" />Exportar backup completo</button>
-          <button className="btn" onClick={restore}><Icon name="upload" />Restaurar backup</button>
+          <ImportBackupButton onDone={() => router.push('/painel')} />
         </div>
       </section>
       <section className="panel stack" style={{ marginTop: 16, borderColor: 'color-mix(in srgb, var(--bad) 35%, var(--line))' }}>
         <h2 className="section-title" style={{ margin: 0 }}>Zona de cuidado</h2>
         <div className="row">
-          <button className="btn danger" onClick={reset}>Zerar os dados do meu perfil</button>
-          <button className="btn danger" onClick={wipe}>Apagar tudo deste aparelho</button>
+          <button className="btn danger" disabled={busy} onClick={reset}>{busy ? 'Apagando...' : 'Zerar os dados da minha conta'}</button>
         </div>
       </section>
     </>

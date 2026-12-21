@@ -1,27 +1,14 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { Store } from './store';
+import { beforeEach, describe, expect, it } from 'vitest';
+import { Store, emptyData } from './store';
 import * as U from './utils';
 import * as C from './cycle';
-
-/* localStorage em memória para o Store rodar no Node */
-function fakeStorage() {
-  const m = new Map<string, string>();
-  return {
-    getItem: (k: string) => (m.has(k) ? m.get(k)! : null),
-    setItem: (k: string, v: string) => { m.set(k, String(v)); },
-    removeItem: (k: string) => { m.delete(k); },
-    clear: () => m.clear(),
-  };
-}
 
 let planId = '';
 const ids: Record<string, string> = {};
 
 function setup() {
-  vi.stubGlobal('localStorage', fakeStorage());
-  Store.load();
-  const prof = Store.createProfile({ name: 'Teste' });
-  Store.setActive(prof.id);
+  // conta só em memória, sem falar com a API
+  Store.adopt({ id: 'u1', name: 'Teste', email: 'teste@exemplo.com', emoji: '', color: '#2f5bea', theme: null, activePlanId: null, createdAt: 0 }, emptyData(), false);
   planId = Store.addPlan({ name: 'Concurso X' }).id;
   [
     ['port', 3, 2], ['const', 3, 2], ['adm', 3, 3], ['rlm', 2, 3], ['info', 1, 2], ['leg', 2, 1],

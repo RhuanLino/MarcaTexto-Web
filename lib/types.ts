@@ -1,21 +1,25 @@
-/* Tipos dos dados salvos no navegador. Os formatos são os mesmos da versão
-   em HTML/JS puro, então backups e dados do localStorage continuam valendo. */
+/* Tipos dos dados de estudo. Os formatos seguem os da Greefy API (que repete os
+   nomes de campos da versão em HTML/JS puro), então backups antigos continuam valendo. */
 
 export type ISODate = string; // yyyy-mm-dd
 
-export interface Profile {
+/* o que o avatar precisa para se desenhar */
+export interface Persona { name: string; emoji: string; color: string }
+
+/* conta logada (GET /api/me) */
+export interface Account extends Persona {
   id: string;
-  name: string;
-  emoji: string;
-  color: string;
-  pin: string;
+  email: string;
+  theme: 'light' | 'dark' | null;
+  activePlanId: string | null;
   createdAt: number;
-  imported: boolean;
-  importedAt?: number;
 }
 
 export type ChallengeMetric = 'minutes' | 'questions' | 'accuracy' | 'days' | 'sessions';
 
+export interface ChallengeParticipant extends Persona { id: string }
+
+/* desafio entre contas (GET /api/challenges) */
 export interface Challenge {
   id: string;
   createdAt: number;
@@ -24,15 +28,21 @@ export interface Challenge {
   goal: number; // em minutos quando a medida é tempo; 0 = sem meta
   start: ISODate;
   end: ISODate;
-  participants: string[];
+  ownerId: string;
+  participants: ChallengeParticipant[];
 }
 
-export interface Root {
-  version: number;
-  activeProfileId: string | null;
-  profiles: Profile[];
-  theme: 'light' | 'dark' | null;
-  challenges: Challenge[];
+/* linha do ranking de um desafio, calculada pela API a partir das sessões */
+export interface RankingEntry {
+  participant: ChallengeParticipant;
+  minutes: number;
+  questions: number;
+  right: number;
+  wrong: number;
+  accuracy: number | null; // 0 a 1
+  days: number;
+  sessions: number;
+  value: number; // número da medida do desafio (acertos em %)
 }
 
 /* Bloco do ciclo de estudos. O ciclo é uma fila circular: o próximo bloco é

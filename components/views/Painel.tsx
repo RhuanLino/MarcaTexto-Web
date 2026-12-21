@@ -5,6 +5,7 @@
 import Link from 'next/link';
 import { Store } from '@/lib/store';
 import { useStore } from '@/lib/useStore';
+import { useChallenges } from '@/lib/challenges';
 import * as U from '@/lib/utils';
 import { useDialogs } from '../Dialogs';
 import { Icon } from '../Icon';
@@ -15,7 +16,7 @@ import { NoPlan } from './NoPlan';
 export function Painel() {
   useStore();
   const dialogs = useDialogs();
-  if (!Store.loaded || !Store.me) return null; // dados ainda não lidos do navegador
+  if (!Store.loaded || !Store.me) return null; // dados ainda não carregados da API
   const me = Store.me, d = Store.d, plan = Store.plan();
   const firstName = me.name.split(' ')[0];
 
@@ -59,9 +60,6 @@ export function Painel() {
   items.sort((a, b) => (a.time || '99').localeCompare(b.time || '99'));
 
   const pend = Store.pendingReviews();
-  const rank = Store.root.profiles.map((p) => ({
-    p, min: U.sum(Store.data(p.id).sessions.filter((x) => x.date >= ws && x.date <= today), (x) => x.minutes),
-  })).sort((a, b) => b.min - a.min);
 
   const goalBar = (label: string, value: number, goal: number, goalLabel: string) => (
     <div>
@@ -180,23 +178,45 @@ export function Painel() {
           <div className="panel-head"><h2>Constância</h2><span className="spacer" /><span className="muted small">{streak} dias seguidos</span></div>
           <Heatmap minutesByDate={Store.minutesByDate(d.sessions)} weeks={22} goal={s.dailyGoalMin} />
         </section>
-        <section className="panel span-4">
-          <div className="panel-head"><h2>Ranking da semana</h2><span className="spacer" /><Link className="btn ghost sm" href="/competicao">Competição</Link></div>
-          {rank.length > 1
-            ? <ul className="list">{rank.map((r, i) => (
-              <li key={r.p.id}>
-                <span className="num" style={{ width: 20, fontWeight: 700, color: 'var(--muted)' }}>{i + 1}</span>
-                <Avatar p={r.p} size="sm" />
-                <div className="grow"><div className="title">{r.p.name}{r.p.id === me.id && <span className="muted small"> (você)</span>}</div></div>
-                <strong className="num">{U.fmtMin(r.min)}</strong>
-              </li>
-            ))}</ul>
-            : <>
-              <p className="muted">Adicione outro perfil para competir. Cada pessoa estuda no próprio perfil e o ranking compara as horas.</p>
-              <Link className="btn sm" href="/competicao">Convidar competidor</Link>
-            </>}
-        </section>
+        <ChallengesPanel />
       </div>
     </div>
+  );
+}
+
+/* desafios em andamento: sua posição e quem está na frente */
+function ChallengesPanel() {
+  const ch = useChallenges();
+  const me = Store.me;
+  const today = U.today();
+  const active = (ch.list || []).filter((c) => c.end >= today && c.start <= today).slice(0, 2);
+  return (
+    <section className="panel span-4">
+      <div className="panel-head"><h2>Desafios</h2><span className="spacer" /><Link className="btn ghost sm" href="/competicao">Competição</Link></div>
+      {!ch.list && <p className="muted">{ch.error ? 'Não foi possível carregar os desafios.' : 'Carregando...'}</p>}
+      {ch.list && !active.length && <>
+        <p className="muted">Nenhum desafio em andamento. Convide alguém pelo e-mail e veja quem estuda mais.</p>
+        <Link className="btn sm" href="/competicao">Criar desafio</Link>
+      </>}
+      {active.map((c) => {
+        const rows = c.ranking || [];
+        const pos = rows.findIndex((r) => r.participant.id === me.id);
+        return (
+          <div key={c.id} style={{ marginBottom: 10 }}>
+            <div className="meta"><strong>{c.title}</strong><span className="muted small">{pos >= 0 ? 'Você: ' + (pos + 1) + 'º de ' + rows.length : ''}</span></div>
+            <ul className="list">
+              {rows.slice(0, 3).map((r, i) => (
+                <li key={r.participant.id}>
+                  <span className="num" style={{ width: 20, fontWeight: 700, color: 'var(--muted)' }}>{i + 1}</span>
+                  <Avatar p={r.participant} size="sm" />
+                  <div className="grow"><div className="title">{r.participant.name}{r.participant.id === me.id && <span className="muted small"> (você)</span>}</div></div>
+                  <strong className="num">{c.metric === 'minutes' ? U.fmtMin(r.value) : c.metric === 'accuracy' ? Math.round(r.value) + '%' : U.fmtNum(r.value)}</strong>
+                </li>
+              ))}
+            </ul>
+          </div>
+        );
+      })}
+    </section>
   );
 }

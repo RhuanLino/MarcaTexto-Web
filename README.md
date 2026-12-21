@@ -6,26 +6,59 @@ React e TypeScript.
 
 ## Como rodar
 
+O app precisa da API (Spring Boot + MariaDB, projeto `greefy-api` em `../api`):
+
+```bash
+cd ../api
+docker compose up -d --build     # API em http://localhost:8080
+```
+
+Depois, aqui:
+
 ```bash
 npm install
 npm run dev
 ```
 
-Abra http://localhost:3000.
+Abra http://localhost:3000, crie uma conta e o primeiro plano.
 
-Testes (regras do ciclo de estudos):
+O endereço da API vem de `NEXT_PUBLIC_API_URL` (padrão `http://localhost:8080`).
+Para mudar, crie um `.env.local` com `NEXT_PUBLIC_API_URL=https://...`. Como é
+uma variável `NEXT_PUBLIC_`, ela entra no código na build: mude e rode a build de
+novo. A API só aceita chamadas das origens em `CORS_ALLOWED_ORIGINS` (padrão
+`http://localhost:3000`).
+
+Testes (regras do ciclo e sincronização com uma API falsa em memória):
 
 ```bash
 npm test
 ```
 
-## Compatibilidade com os dados antigos
+## Dados e sincronização
 
-Os dados continuam no `localStorage`, com as mesmas chaves (`mt_root_v1` e
-`mt_data_<perfil>`) e o mesmo formato. Backups JSON exportados pela versão
-original podem ser importados aqui. Como o `localStorage` é separado por
-endereço, os dados só aparecem se o app rodar no mesmo domínio da versão antiga
-(ou importando um backup).
+Os dados ficam no servidor, separados por conta (login por e-mail e senha, token
+JWT). No navegador ficam só o token (`mt_token`), o estado do cronômetro
+(`mt_timer_v1`) e os lembretes já disparados hoje (`mt_fired_<conta>`).
+
+O `Store` continua síncrono: ao entrar, ele baixa tudo de `GET /api/me/data`
+e as telas leem da memória. Cada alteração é aplicada na hora e enviada em segundo
+plano por `lib/sync.ts`. Esse motor compara os dados com a última versão
+confirmada pelo servidor e manda só o que mudou, uma requisição por vez e na ordem
+das dependências (plano antes das disciplinas, disciplinas antes do ciclo e das
+sessões; exclusões por último).
+
+- Itens novos nascem com id temporário (`tmp_...`). Quando o servidor devolve o
+  UUID, ele substitui o temporário em todos os lugares, e `Sync.resolve` traduz ids
+  antigos que ainda estejam numa URL ou num estado de tela.
+- Sem conexão ou com erro 5xx, o topo mostra "Sem conexão" e o envio é repetido
+  sozinho (3 s, 10 s, 30 s, 60 s, e ao voltar a rede). Fechar a aba com algo
+  pendente pede confirmação.
+- Se o servidor recusar uma alteração (4xx), aparece um aviso e os dados são
+  recarregados do servidor. Um 401 encerra a sessão.
+
+Backups JSON da versão antiga (de um ou vários perfis) podem ser importados em
+Configurações > Backup e dados, ou já na criação do primeiro plano. A importação
+substitui os dados da conta (`POST /api/me/data/import`).
 
 ## Estrutura
 
@@ -37,14 +70,18 @@ app/                      uma rota por tela (/painel, /edital, /cronograma...)
 lib/
   types.ts                tipos dos dados salvos
   utils.ts                datas, formatação e coleções
-  store.ts                camada de dados (porta direta do js/store.js)
+  api.ts                  cliente HTTP da API e token de login
+  sync.ts                 envio das alterações para a API em segundo plano
+  store.ts                dados em memória e regras (porta do js/store.js)
+  challenges.ts           desafios e ranking da competição
   useStore.ts             hook que re-renderiza quando o Store salva
   toast.ts                avisos rápidos
   nav.ts                  menu e lista de telas
 components/
   AppShell.tsx            carrega os dados, tema, onboarding, menu, topo, popovers
-  Onboarding.tsx          primeiro perfil, primeiro plano, escolha de perfil
-  Dialogs.tsx             modais globais: plano, registrar estudo, perfil, PIN, confirmar
+  Onboarding.tsx          entrar/criar conta, sem conexão, primeiro plano
+  BackupImport.tsx        importar backup JSON (com escolha de perfil)
+  Dialogs.tsx             modais globais: plano, registrar estudo, perfil, confirmar
   charts.tsx              barras, rosca, mapa de constância e tooltip
   ui.tsx                  Modal, Popover, Toaster, Avatar, etc.
   Icon.tsx                ícones
@@ -84,14 +121,15 @@ notificação do sistema se permitida).
 Lembretes agendados (`lib/notify.ts`, iniciados no `AppShell`): a cada 20 s, e
 quando a aba volta a ficar visível, o app confere os horários da semana, os
 agendamentos de hoje com aviso, o resumo diário de revisões e a meta do dia.
-Cada aviso dispara uma vez por dia; os já enviados ficam em `mt_fired_<perfil>`.
+Cada aviso dispara uma vez por dia; os já enviados ficam em `mt_fired_<conta>`.
 Como na versão original, só funcionam com o app aberto em alguma aba.
 
 Modo offline: `public/sw.js` é registrado só na build de produção
 (`npm run build && npm start`), para não atrapalhar o recarregamento do dev.
 Na instalação ele guarda todas as telas; depois, arquivos de `/_next/static/`
 vêm do cache e o resto vem da rede, com o cache como reserva. Uma redação
-aberta online fica disponível offline; uma nunca aberta cai no painel.
+aberta online fica disponível offline; uma nunca aberta cai no painel. Os
+dados em si vêm da API: sem servidor, o app mostra a tela de "sem conexão".
 # MarcaTexto-Web
 
 ## Ciclo de estudos

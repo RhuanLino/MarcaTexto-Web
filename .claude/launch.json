@@ -1,6 +1,7 @@
 {
   "version": "0.0.1",
   "configurations": [
-    { "name": "next-dev", "url": "http://localhost:3000" }
+    { "name": "next-dev", "url": "http://localhost:3000" },
+    { "name": "next-dev-run", "runtimeExecutable": "npm", "runtimeArgs": ["run", "dev"], "port": 3000 }
   ]
 }

@@ -1,12 +1,14 @@
 'use client';
 
-/* Casca do app: carrega os dados do navegador, aplica o tema, mostra o
-   onboarding quando preciso e desenha menu lateral, barra do topo e atalhos. */
+/* Casca do app: confere o login na Greefy API, carrega os dados da conta,
+   aplica o tema, mostra login e primeiro plano quando preciso e desenha menu
+   lateral, barra do topo e atalhos. */
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { Store } from '@/lib/store';
+import { Sync } from '@/lib/sync';
 import { Timer, useTimer } from '@/lib/timer';
 import { useStore } from '@/lib/useStore';
 import { toast } from '@/lib/toast';
@@ -15,39 +17,32 @@ import { fmtDateTime } from '@/lib/utils';
 import { BOTTOM, NAV, viewById } from '@/lib/nav';
 import { DialogsProvider, useDialogs } from './Dialogs';
 import { Icon } from './Icon';
-import { Onboarding } from './Onboarding';
+import { AuthScreen, OfflineScreen, PlanStep } from './Onboarding';
 import { Avatar, Popover, Toaster } from './ui';
 import { Tooltip } from './charts';
 
 export function AppShell({ children }: { children: React.ReactNode }) {
-  const [ready, setReady] = useState(false);
   useEffect(() => {
-    Store.load();
-    // perfil importado (competidor) não pode ser o perfil em uso
-    if (Store.me?.imported) Store.setActive(Store.localProfiles()[0]?.id || null);
+    Store.init();
     Timer.load();
     registerServiceWorker();
-    setReady(true); // eslint-disable-line react-hooks/set-state-in-effect -- os dados só existem no navegador
   }, []);
   return (
     <DialogsProvider>
       {/* a página é sempre renderizada (o Next valida a navegação instantânea);
           cada tela espera Store.loaded antes de ler os dados */}
-      {ready ? <Gate>{children}</Gate> : <div hidden>{children}</div>}
+      <Gate>{children}</Gate>
       <Toaster />
       <Tooltip />
     </DialogsProvider>
   );
 }
 
-function needsOnboarding() {
-  return !Store.localProfiles().length || !Store.me || Store.me.imported;
-}
-
 function Gate({ children }: { children: React.ReactNode }) {
   useStore();
-  const [onboarding, setOnboarding] = useState(needsOnboarding);
-  const theme = Store.root.theme;
+  // conta recém-criada: passa pela criação do primeiro plano
+  const [firstPlan, setFirstPlan] = useState(false);
+  const theme = Store.user?.theme;
 
   useEffect(() => {
     const t = theme || (window.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
@@ -56,8 +51,26 @@ function Gate({ children }: { children: React.ReactNode }) {
     if (meta) meta.content = t === 'dark' ? '#0a0f1c' : '#18233A';
   }, [theme]);
 
-  if (onboarding || needsOnboarding()) return <><Onboarding onDone={() => setOnboarding(false)} /><div hidden>{children}</div></>;
+  const hidden = <div hidden>{children}</div>;
+  if (Store.status === 'loading') return <><div className="onboard"><p className="muted">Carregando seus dados...</p></div>{hidden}</>;
+  if (Store.status === 'offline') return <><OfflineScreen />{hidden}</>;
+  if (Store.status === 'anon' || !Store.loaded) return <><AuthScreen onRegistered={() => setFirstPlan(true)} />{hidden}</>;
+  if (firstPlan) return <><PlanStep onDone={() => setFirstPlan(false)} />{hidden}</>;
   return <Chrome>{children}</Chrome>;
+}
+
+/* aviso discreto quando há alterações ainda não salvas no servidor */
+function SyncChip() {
+  useSyncExternalStore(Sync.subscribe, Sync.getVersion, () => -1);
+  if (Sync.status === 'offline') {
+    return (
+      <button className="chip warn" type="button" title="As alterações ficam guardadas nesta aba e são enviadas quando a conexão voltar." onClick={() => Sync.retry()}>
+        Sem conexão: tentar de novo
+      </button>
+    );
+  }
+  if (Sync.status === 'saving') return <span className="chip" aria-live="polite">Salvando...</span>;
+  return null;
 }
 
 type Pop = { kind: 'profile' | 'bell' | 'plan'; anchor: HTMLElement } | null;
@@ -90,7 +103,15 @@ function Chrome({ children }: { children: React.ReactNode }) {
     Store.setTheme(cur === 'dark' ? 'light' : 'dark');
   };
 
-  const switchProfile = dialogs.switchProfile;
+  const logout = async () => {
+    if (Timer.active) {
+      const ok = await dialogs.confirm('Há um cronômetro em andamento. Sair da conta vai descartá-lo. Continuar?', { danger: true, ok: 'Sair e descartar' });
+      if (!ok) return;
+      Timer.reset();
+    }
+    await Store.logout();
+    router.push('/painel');
+  };
 
   return (
     <div id="app" className="app">
@@ -125,6 +146,7 @@ function Chrome({ children }: { children: React.ReactNode }) {
           <button className="icon-btn menu-btn" type="button" aria-label="Abrir menu" onClick={() => setSidebarOpen(true)}><Icon name="menu" /></button>
           <h1 className="page-title">{view?.label || 'Painel'}</h1>
           <div className="topbar-actions">
+            <SyncChip />
             <TimerChip hidden={current === 'cronometro'} onOpen={() => router.push('/cronometro')} />
             <button className="icon-btn" type="button" aria-label="Alternar tema claro e escuro" onClick={toggleTheme}><Icon name="moon" /></button>
             <button className="icon-btn bell" type="button" aria-label="Notificações" onClick={(e) => {
@@ -153,23 +175,14 @@ function Chrome({ children }: { children: React.ReactNode }) {
       <div id="popover-root">
         {pop?.kind === 'profile' && (
           <Popover anchor={pop.anchor} onClose={closePop}>
-            <div className="pop-title">Perfil em uso</div>
-            <div className="pop-item on"><Avatar p={me} size="sm" /><strong>{me.name}</strong></div>
-            {Store.localProfiles().filter((p) => p.id !== me.id).length > 0 && <>
-              <hr /><div className="pop-title">Trocar para</div>
-              {Store.localProfiles().filter((p) => p.id !== me.id).map((p) => (
-                <button key={p.id} className="pop-item" onClick={() => { closePop(); switchProfile(p.id); }}>
-                  <Avatar p={p} size="sm" />{p.name}{p.pin ? <span className="muted small"> (PIN)</span> : null}
-                </button>
-              ))}
-            </>}
+            <div className="pop-title">Sua conta</div>
+            <div className="pop-item on"><Avatar p={me} size="sm" /><span><strong>{me.name}</strong><br /><span className="muted small">{me.email}</span></span></div>
             <hr />
-            <button className="pop-item" onClick={() => { closePop(); dialogs.openProfile(null, (np) => switchProfile(np.id, true)); }}>
-              <Icon name="plus" width={18} height={18} fill="none" stroke="currentColor" strokeWidth={2} />Novo perfil
-            </button>
-            <button className="pop-item" onClick={() => { closePop(); dialogs.openProfile(me); }}>Editar meu perfil</button>
+            <button className="pop-item" onClick={() => { closePop(); dialogs.openProfile(); }}>Editar meu perfil</button>
             <button className="pop-item" onClick={() => { closePop(); router.push('/competicao'); }}>Ver competição</button>
-            <button className="pop-item" onClick={() => { closePop(); router.push('/config/perfis'); }}>Gerenciar perfis e backup</button>
+            <button className="pop-item" onClick={() => { closePop(); router.push('/config/conta'); }}>Conta e backup</button>
+            <hr />
+            <button className="pop-item" onClick={() => { closePop(); logout(); }}>Sair</button>
           </Popover>
         )}
         {pop?.kind === 'bell' && (
@@ -214,7 +227,7 @@ function Chrome({ children }: { children: React.ReactNode }) {
 function TimerChip({ hidden, onOpen }: { hidden: boolean; onOpen: () => void }) {
   const timer = useTimer();
   const st = timer.state;
-  const show = !!st && st.profileId === Store.root.activeProfileId && !hidden;
+  const show = !!st && st.profileId === Store.user?.id && !hidden;
   const display = show ? timer.display() : '';
 
   useEffect(() => {

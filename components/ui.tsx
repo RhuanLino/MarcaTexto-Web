@@ -4,11 +4,11 @@ import { useEffect, useRef, useState } from 'react';
 import { onToast, type ToastItem } from '@/lib/toast';
 import { diffDays, initials, today } from '@/lib/utils';
 import { EMOJIS, Store } from '@/lib/store';
-import type { Profile, Review, Subject } from '@/lib/types';
+import type { Persona, Review, Subject } from '@/lib/types';
 import { Icon } from './Icon';
 
 /* ---------- pequenos componentes ---------- */
-export function Avatar({ p, size = '' }: { p: Pick<Profile, 'color' | 'emoji' | 'name'> | null; size?: '' | 'sm' | 'lg' }) {
+export function Avatar({ p, size = '' }: { p: Persona | null; size?: '' | 'sm' | 'lg' }) {
   if (!p) return null;
   return <span className={'avatar ' + size} style={{ background: p.color }}>{p.emoji || initials(p.name)}</span>;
 }

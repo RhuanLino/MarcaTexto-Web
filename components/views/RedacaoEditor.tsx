@@ -8,6 +8,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { ESSAY_MODELS, Store } from '@/lib/store';
 import { useStore } from '@/lib/useStore';
+import { isTmp } from '@/lib/sync';
 import { toast } from '@/lib/toast';
 import { show } from '@/lib/notify';
 import { AI, PROVIDERS } from '@/lib/ai';
@@ -26,6 +27,10 @@ function elapsedSec(id: string, l: { running: boolean; startTs: number }) {
   return (Store.essay(id)?.timeSpentSec || 0) + (l.running ? (Date.now() - l.startTs) / 1000 : 0);
 }
 
+const keys = new WeakMap<Essay, number>();
+let keySeq = 0;
+const editorKey = (e: Essay) => { let k = keys.get(e); if (!k) { k = ++keySeq; keys.set(e, k); } return k; };
+
 export function RedacaoEditor({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
   useStore();
@@ -40,7 +45,8 @@ export function RedacaoEditor({ params }: { params: Promise<{ id: string }> }) {
       </section>
     );
   }
-  return <Editor key={e.id} essay={e} />;
+  // chave pelo objeto: quando a API confirma a redação nova, o id muda e o editor não pode remontar no meio da digitação
+  return <Editor key={editorKey(e)} essay={e} />;
 }
 
 function Editor({ essay: e }: { essay: Essay }) {
@@ -56,6 +62,11 @@ function Editor({ essay: e }: { essay: Essay }) {
   const [modal, setModal] = useState<null | 'theme' | 'correct' | { error: string }>(null);
   const [aiBusy, setAiBusy] = useState(false);
   /* valores mais recentes, lidos ao salvar com atraso e ao sair da tela */
+  // redação nova: a URL passa do id provisório para o definitivo assim que a API responde
+  useEffect(() => {
+    const want = '/redacoes/' + e.id;
+    if (!isTmp(e.id) && window.location.pathname !== want) window.history.replaceState(window.history.state, '', want);
+  }, [e.id]);
   const live = useRef({ text: e.text, title: e.title, running: false, startTs: 0, warned: false, timer: 0 as unknown as ReturnType<typeof setTimeout> });
   const taRef = useRef<HTMLTextAreaElement>(null);
   const numsRef = useRef<HTMLDivElement>(null);
@@ -398,10 +409,10 @@ function CorrectionModal({ e, text, onClose }: { e: Essay; text: string; onClose
         <label className="field"><span>Quem está corrigindo</span>
           <input className="input" list="corrNames" value={by} onChange={(ev) => setBy(ev.target.value)} />
           <datalist id="corrNames">
-            {Store.localProfiles().map((p) => <option key={p.id} value={p.name} />)}
+            <option value={Store.me.name} />
             <option value="Professor" />
           </datalist>
-          <small>Outro perfil pode corrigir a sua redação: é só trocar o nome.</small>
+          <small>Outra pessoa pode corrigir a sua redação: é só trocar o nome.</small>
         </label>
         <div>
           <div className="row between small" style={{ fontWeight: 700, color: 'var(--ink-2)', marginBottom: 4 }}><span>Critério e nota máxima</span><span>Nota</span></div>

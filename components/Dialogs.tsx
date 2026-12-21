@@ -1,6 +1,6 @@
 'use client';
 
-/* Diálogos usados em várias telas: novo plano, registrar estudo, perfil, PIN e confirmação.
+/* Diálogos usados em várias telas: novo plano, registrar estudo, perfil da conta e confirmação.
    Qualquer componente chama useDialogs().openSession(...) etc. */
 
 import { createContext, useCallback, useContext, useMemo, useState } from 'react';
@@ -8,7 +8,7 @@ import { useRouter } from 'next/navigation';
 import { COLORS, PROFILE_COLORS, REVIEW_TRIGGER_TYPES, STUDY_TYPES, Store } from '@/lib/store';
 import { toast } from '@/lib/toast';
 import * as U from '@/lib/utils';
-import type { Plan, Profile, Session, Subject } from '@/lib/types';
+import type { Plan, Session, Subject } from '@/lib/types';
 import { Timer, type TimerMode } from '@/lib/timer';
 import { Icon } from './Icon';
 import { pendingSteps } from '@/lib/roteiro';
@@ -40,13 +40,11 @@ interface Dialogs {
   openStart: (preset?: StartPreset) => void;
   /* encerra o cronômetro e abre o registro já preenchido */
   finishTimer: () => void;
-  openProfile: (p?: Profile | null, onDone?: (p: Profile) => void) => void;
+  /* editar nome, ícone e cor da conta */
+  openProfile: () => void;
   /* nova disciplina (sem argumento) ou editar uma existente */
   openSubject: (s?: Subject | null, onDone?: (s: Subject) => void) => void;
-  askPin: (p: Profile) => Promise<boolean>;
   confirm: (message: string, o?: { title?: string; ok?: string; danger?: boolean }) => Promise<boolean>;
-  /* troca o perfil em uso: pede o PIN e avisa se houver cronômetro em andamento */
-  switchProfile: (id: string, skipPin?: boolean) => Promise<void>;
 }
 
 const Ctx = createContext<Dialogs | null>(null);
@@ -56,9 +54,8 @@ type Open =
   | { kind: 'plan'; plan: Plan | null }
   | { kind: 'session'; opts: SessionOpts }
   | { kind: 'start'; preset: StartPreset }
-  | { kind: 'profile'; prof: Profile | null; onDone?: (p: Profile) => void }
+  | { kind: 'profile' }
   | { kind: 'subject'; sub: Subject | null; onDone?: (s: Subject) => void }
-  | { kind: 'pin'; prof: Profile; resolve: (ok: boolean) => void }
   | { kind: 'confirm'; message: string; o: { title?: string; ok?: string; danger?: boolean }; resolve: (ok: boolean) => void };
 
 export function DialogsProvider({ children }: { children: React.ReactNode }) {
@@ -67,7 +64,6 @@ export function DialogsProvider({ children }: { children: React.ReactNode }) {
   const close = useCallback(() => setOpen(null), []);
 
   const api = useMemo<Dialogs>(() => {
-    const askPin = (prof: Profile) => (prof.pin ? new Promise<boolean>((resolve) => setOpen({ kind: 'pin', prof, resolve })) : Promise.resolve(true));
     const confirm: Dialogs['confirm'] = (message, o = {}) => new Promise((resolve) => setOpen({ kind: 'confirm', message, o, resolve }));
     return {
     openPlan: (plan = null) => setOpen({ kind: 'plan', plan }),
@@ -94,21 +90,8 @@ export function DialogsProvider({ children }: { children: React.ReactNode }) {
       });
     },
     openSubject: (sub = null, onDone) => setOpen({ kind: 'subject', sub, onDone }),
-    openProfile: (prof = null, onDone) => setOpen({ kind: 'profile', prof, onDone }),
-    askPin,
+    openProfile: () => setOpen({ kind: 'profile' }),
     confirm,
-    switchProfile: async (id, skipPin = false) => {
-      const p = Store.profile(id);
-      if (!p) return;
-      if (!skipPin && !(await askPin(p))) return;
-      if (Timer.active && Timer.state!.profileId !== id) {
-        const ok = await confirm('Há um cronômetro em andamento no perfil atual. Trocar de perfil vai descartá-lo. Continuar?', { danger: true, ok: 'Trocar e descartar' });
-        if (!ok) return;
-        Timer.reset();
-      }
-      Store.setActive(id);
-      toast('Agora estudando como ' + p.name + '.', 'ok');
-    },
   };
   }, [router]);
 
@@ -120,8 +103,7 @@ export function DialogsProvider({ children }: { children: React.ReactNode }) {
         {open?.kind === 'session' && <SessionModal opts={open.opts} onClose={close} />}
         {open?.kind === 'subject' && <SubjectModal sub={open.sub} onDone={open.onDone} onClose={close} />}
         {open?.kind === 'start' && <StartModal preset={open.preset} onClose={close} />}
-        {open?.kind === 'profile' && <ProfileModal prof={open.prof} onDone={open.onDone} onClose={close} />}
-        {open?.kind === 'pin' && <PinModal prof={open.prof} resolve={open.resolve} onClose={close} />}
+        {open?.kind === 'profile' && <ProfileModal onClose={close} />}
         {open?.kind === 'confirm' && (
           <Modal
             top
@@ -281,24 +263,19 @@ function SessionModal({ opts, onClose }: { opts: SessionOpts; onClose: () => voi
   );
 }
 
-/* ---------- criar ou editar perfil ---------- */
-function ProfileModal({ prof, onDone, onClose }: { prof: Profile | null; onDone?: (p: Profile) => void; onClose: () => void }) {
-  const [f, setF] = useState({
-    name: prof?.name || '', emoji: prof?.emoji ?? '📚',
-    color: prof?.color || PROFILE_COLORS[Store.root.profiles.length % PROFILE_COLORS.length], pin: prof?.pin || '',
-  });
+/* ---------- perfil da conta (nome, ícone e cor) ---------- */
+function ProfileModal({ onClose }: { onClose: () => void }) {
+  const me = Store.me;
+  const [f, setF] = useState({ name: me.name, emoji: me.emoji ?? '📚', color: me.color || PROFILE_COLORS[0] });
   return (
     <Modal
-      title={prof ? 'Editar perfil' : 'Novo perfil'}
+      title="Editar perfil"
       onClose={onClose}
       actions={[{ label: 'Cancelar' }, {
-        label: prof ? 'Salvar perfil' : 'Criar perfil', cls: 'primary', onClick: () => {
+        label: 'Salvar perfil', cls: 'primary', onClick: async () => {
           if (!f.name.trim()) { toast('Informe um nome.', 'bad'); return false; }
-          if (f.pin && !/^\d{4}$/.test(f.pin)) { toast('O PIN precisa ter 4 números.', 'bad'); return false; }
-          let res: Profile;
-          if (prof) { Store.updateProfile(prof.id, { name: f.name.trim(), emoji: f.emoji, color: f.color, pin: f.pin }); res = prof; }
-          else res = Store.createProfile(f);
-          onDone?.(res);
+          try { await Store.updateAccount(f); toast('Perfil salvo.', 'ok'); }
+          catch (err) { toast((err as Error).message, 'bad'); return false; }
         },
       }]}
     >
@@ -306,33 +283,8 @@ function ProfileModal({ prof, onDone, onClose }: { prof: Profile | null; onDone?
         <label className="field"><span>Nome</span><input className="input" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} /></label>
         <div className="field"><span>Ícone</span><EmojiPick value={f.emoji} onChange={(emoji) => setF({ ...f, emoji })} /></div>
         <div className="field"><span>Cor</span><Swatches value={f.color} colors={PROFILE_COLORS} onChange={(color) => setF({ ...f, color })} /></div>
-        <label className="field"><span>PIN de 4 dígitos (opcional)</span>
-          <input className="input num" inputMode="numeric" maxLength={4} value={f.pin} placeholder="Para outra pessoa não entrar no seu perfil por engano" onChange={(e) => setF({ ...f, pin: e.target.value })} />
-          <small>Não é uma senha forte: os dados ficam neste navegador.</small>
-        </label>
+        <p className="muted small" style={{ margin: 0 }}>É assim que você aparece para quem compete com você. E-mail e senha ficam em Configurações, na aba Conta.</p>
       </div>
-    </Modal>
-  );
-}
-
-/* ---------- PIN ---------- */
-function PinModal({ prof, resolve, onClose }: { prof: Profile; resolve: (ok: boolean) => void; onClose: () => void }) {
-  const [pin, setPin] = useState('');
-  const submit = () => {
-    if (pin === prof.pin) { resolve(true); onClose(); return true; }
-    toast('PIN incorreto.', 'bad'); return false;
-  };
-  return (
-    <Modal
-      top
-      title={'PIN de ' + prof.name}
-      onClose={() => { resolve(false); onClose(); }}
-      actions={[{ label: 'Cancelar', onClick: () => { resolve(false); } }, { label: 'Entrar', cls: 'primary', onClick: submit }]}
-    >
-      <label className="field"><span>Digite o PIN</span>
-        <input className="input num" inputMode="numeric" maxLength={4} type="password" autoComplete="off" value={pin}
-          onChange={(e) => setPin(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') submit(); }} />
-      </label>
     </Modal>
   );
 }

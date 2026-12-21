@@ -42,7 +42,7 @@ let loaded = false;
 
 const now = () => Date.now();
 function persist() { try { if (state) localStorage.setItem(KEY, JSON.stringify(state)); else localStorage.removeItem(KEY); } catch { /* ok */ } }
-function cfg() { return Store.root && Store.d ? Store.settings.pomodoro : { focus: 25, short: 5, long: 15, every: 4, autoBreak: true, autoFocus: false }; }
+function cfg() { return Store.loaded ? Store.settings.pomodoro : { focus: 25, short: 5, long: 15, every: 4, autoBreak: true, autoFocus: false }; }
 
 export const Timer = {
   get state() { return state; },
@@ -76,7 +76,7 @@ export const Timer = {
     const c = cfg();
     const mode = opts.mode || 'stopwatch';
     state = {
-      profileId: Store.root.activeProfileId,
+      profileId: Store.user?.id || null,
       mode,
       running: true,
       startedAt: now(),
