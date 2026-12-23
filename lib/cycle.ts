@@ -44,8 +44,8 @@ export function distributeBlocks(items: { id: string; score: number }[], total: 
   const raw = items.map((x) => ({ id: x.id, raw: (total * (x.score || 1)) / sum }));
   raw.forEach((x) => { out[x.id] = Math.max(1, Math.floor(x.raw)); });
   let diff = total - Object.values(out).reduce((s, n) => s + n, 0);
-  // faltam blocos: dá para quem teve o maior resto
-  const byRest = [...raw].sort((a, b) => (b.raw - Math.floor(b.raw)) - (a.raw - Math.floor(a.raw)) || b.raw - a.raw);
+  // faltam blocos: dá para quem está mais abaixo do ideal (o mínimo de 1 já conta como recebido)
+  const byRest = [...raw].sort((a, b) => (b.raw - out[b.id]) - (a.raw - out[a.id]) || b.raw - a.raw);
   for (let i = 0; diff > 0; i = (i + 1) % byRest.length) { out[byRest[i].id]++; diff--; }
   // sobraram (por causa do mínimo de 1): tira de quem está mais acima do ideal
   while (diff < 0) {

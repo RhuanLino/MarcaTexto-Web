@@ -65,6 +65,12 @@ describe('cálculo de blocos', () => {
     expect(out.a + out.b + out.c).toBe(20);
     expect(out).toEqual({ a: 13, b: 6, c: 1 });
   });
+
+  it('quem já subiu para o mínimo de 1 bloco não ganha outro na sobra', () => {
+    // ideal: a 2,73 · b 1,36 · c 0,91
+    const out = C.distributeBlocks([{ id: 'a', score: 6 }, { id: 'b', score: 3 }, { id: 'c', score: 2 }], 5);
+    expect(out).toEqual({ a: 3, b: 1, c: 1 });
+  });
 });
 
 describe('ordenação da sequência', () => {
