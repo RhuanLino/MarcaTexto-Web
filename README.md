@@ -10,7 +10,7 @@ O app precisa da API (Spring Boot + MariaDB, projeto `greefy-api` em `../api`):
 
 ```bash
 cd ../api
-docker compose up -d --build     # API em http://localhost:8080
+docker compose up -d --build api  # só a API e o banco; API em http://localhost:8080
 ```
 
 Depois, aqui:
@@ -28,7 +28,23 @@ uma variável `NEXT_PUBLIC_`, ela entra no código na build: mude e rode a build
 novo. A API só aceita chamadas das origens em `CORS_ALLOWED_ORIGINS` (padrão
 `http://localhost:3000`).
 
-Testes (regras do ciclo e sincronização com uma API falsa em memória):
+### No Docker
+
+`docker compose up -d --build` em `../api`, sem o `api` no final, sobe também este
+app em http://localhost:3000 (pare o `npm run dev` antes: os dois usam a porta 3000).
+
+Na imagem, o navegador chama `/api` no próprio endereço do site, e o Next repassa
+para o serviço `greefy-api` (`rewrites` em `next.config.ts`, ligados pela variável
+`API_PROXY_URL` do `Dockerfile`). Por isso a mesma imagem serve em qualquer IP ou
+domínio. O endereço do site precisa estar em `CORS_ALLOWED_ORIGINS` da API.
+
+Cada push na `main` publica `greefy-web` (amd64 e arm64) no Docker Hub; o repositório
+precisa dos secrets `DOCKER_USERNAME` e `DOCKER_PASSWORD`. O deploy no Raspberry
+está no README da `greefy-api`.
+
+### Testes
+
+Regras do ciclo e sincronização com uma API falsa em memória:
 
 ```bash
 npm test

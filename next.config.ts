@@ -1,8 +1,16 @@
 import type { NextConfig } from "next";
 
+// Só na build do Docker (Dockerfile): endereço interno da greefy-api. O Next repassa
+// /api/* para ela, e o navegador só conhece o endereço do site.
+const apiProxy = process.env.API_PROXY_URL;
+
 const nextConfig: NextConfig = {
+  output: apiProxy ? "standalone" : undefined,
   cacheComponents: true,
   partialPrefetching: true,
+  async rewrites() {
+    return apiProxy ? [{ source: "/api/:path*", destination: `${apiProxy}/api/:path*` }] : [];
+  },
   // service worker sempre atualizado e sem cache do navegador (guia de PWA do Next)
   async headers() {
     return [

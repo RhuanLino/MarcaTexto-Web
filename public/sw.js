@@ -1,5 +1,5 @@
 /* Service worker: deixa o app abrir sem internet e trata o clique nas notificações.
-   Os dados ficam no localStorage, então guardar as páginas e os arquivos basta. */
+   Guarda só as páginas e os arquivos; os dados da conta vêm da API e nunca são guardados. */
 const CACHE = 'marca-texto-next-v1';
 
 // telas guardadas logo na instalação (a casca de cada rota)
@@ -39,6 +39,8 @@ self.addEventListener('fetch', (e) => {
   const req = e.request;
   const url = new URL(req.url);
   if (req.method !== 'GET' || url.origin !== location.origin) return;
+  // no Docker a API fica no mesmo endereço do site: não passa pelo cache
+  if (url.pathname.startsWith('/api/')) return;
 
   // arquivos do build têm hash no nome e nunca mudam: cache primeiro
   if (url.pathname.startsWith('/_next/static/')) {
