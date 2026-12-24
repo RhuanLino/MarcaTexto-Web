@@ -4,7 +4,7 @@ const CACHE = 'marca-texto-next-v1';
 
 // telas guardadas logo na instalação (a casca de cada rota)
 const PAGES = [
-  '/painel', '/cronometro', '/plano', '/edital', '/revisoes', '/cronograma', '/horarios', '/historico',
+  '/painel', '/cronometro', '/plano', '/edital', '/revisoes', '/revisoes/flashcards', '/cronograma', '/horarios', '/historico',
   '/estatisticas', '/simulados', '/redacoes', '/competicao', '/config',
   '/config/perfis', '/config/estudo', '/config/notificacoes', '/config/ia', '/config/backup',
 ];

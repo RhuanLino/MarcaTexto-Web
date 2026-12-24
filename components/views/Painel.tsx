@@ -6,6 +6,7 @@ import Link from 'next/link';
 import { Store } from '@/lib/store';
 import { useStore } from '@/lib/useStore';
 import { useChallenges } from '@/lib/challenges';
+import { cardsToday, useDecks } from '@/lib/flashcards';
 import * as U from '@/lib/utils';
 import { useDialogs } from '../Dialogs';
 import { Icon } from '../Icon';
@@ -16,6 +17,7 @@ import { NoPlan } from './NoPlan';
 export function Painel() {
   useStore();
   const dialogs = useDialogs();
+  const decks = useDecks();
   if (!Store.loaded || !Store.me) return null; // dados ainda não carregados da API
   const me = Store.me, d = Store.d, plan = Store.plan();
   const firstName = me.name.split(' ')[0];
@@ -60,6 +62,7 @@ export function Painel() {
   items.sort((a, b) => (a.time || '99').localeCompare(b.time || '99'));
 
   const pend = Store.pendingReviews();
+  const cards = cardsToday(decks.list || []);
 
   const goalBar = (label: string, value: number, goal: number, goalLabel: string) => (
     <div>
@@ -116,7 +119,16 @@ export function Painel() {
         </section>
 
         <section className="panel span-4">
-          <div className="panel-head"><h2>Revisões de hoje</h2><span className="spacer" /><Link className="btn ghost sm" href="/revisoes">Todas</Link></div>
+          <div className="panel-head">
+            <h2 className="today">
+              {pend.length || cards ? <>Hoje:{' '}
+                {pend.length > 0 && <Link href="/revisoes">{U.plural(pend.length, 'tópico', 'tópicos')}</Link>}
+                {pend.length > 0 && cards > 0 && ' e '}
+                {cards > 0 && <Link href="/revisoes/flashcards">{U.plural(cards, 'cartão', 'cartões')}</Link>}
+              </> : 'Revisões de hoje'}
+            </h2>
+            {!pend.length && !cards && <><span className="spacer" /><Link className="btn ghost sm" href="/revisoes">Todas</Link></>}
+          </div>
           {pend.length ? <>
             <ul className="list">
               {pend.slice(0, 5).map((r) => (
@@ -132,7 +144,7 @@ export function Painel() {
               ))}
             </ul>
             {pend.length > 5 && <p className="muted small">E mais {pend.length - 5}.</p>}
-          </> : <p className="muted">Nenhuma revisão para hoje. As revisões aparecem aqui {s.reviewIntervals.join(', ')} dias depois de estudar a teoria.</p>}
+          </> : <p className="muted">Nenhum tópico para revisar hoje. As revisões aparecem aqui {s.reviewIntervals.join(', ')} dias depois de estudar a teoria.</p>}
         </section>
 
         <section className="panel span-4">

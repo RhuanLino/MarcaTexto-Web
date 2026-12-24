@@ -12,7 +12,7 @@ import { Sync } from '@/lib/sync';
 import { Timer, useTimer } from '@/lib/timer';
 import { useStore } from '@/lib/useStore';
 import { toast } from '@/lib/toast';
-import { notifyPermission, registerServiceWorker, startReminders } from '@/lib/notify';
+import { notifyPermission, registerServiceWorker, startReminders, unlockAudio } from '@/lib/notify';
 import { fmtDateTime } from '@/lib/utils';
 import { BOTTOM, NAV, viewById } from '@/lib/nav';
 import { DialogsProvider, useDialogs } from './Dialogs';
@@ -20,12 +20,14 @@ import { Icon } from './Icon';
 import { AuthScreen, OfflineScreen, PlanStep } from './Onboarding';
 import { Avatar, Popover, Toaster } from './ui';
 import { Tooltip } from './charts';
+import { TimerPip } from './TimerPip';
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     Store.init();
     Timer.load();
     registerServiceWorker();
+    return unlockAudio();
   }, []);
   return (
     <DialogsProvider>
@@ -172,6 +174,7 @@ function Chrome({ children }: { children: React.ReactNode }) {
         <a href="#" onClick={(e) => { e.preventDefault(); setSidebarOpen(true); }}><Icon name="more" /><span>Mais</span></a>
       </nav>
 
+      <TimerPip />
       <div id="popover-root">
         {pop?.kind === 'profile' && (
           <Popover anchor={pop.anchor} onClose={closePop}>

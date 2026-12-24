@@ -4,7 +4,9 @@
 
 import { useSyncExternalStore } from 'react';
 import { Store } from './store';
-import { show } from './notify';
+import { chime, notifyPermission, systemNotification, type Chime } from './notify';
+import { timerPrefs } from './timerPrefs';
+import { toast } from './toast';
 import * as U from './utils';
 import type { StudyType } from './types';
 
@@ -44,6 +46,31 @@ const now = () => Date.now();
 function persist() { try { if (state) localStorage.setItem(KEY, JSON.stringify(state)); else localStorage.removeItem(KEY); } catch { /* ok */ } }
 function cfg() { return Store.loaded ? Store.settings.pomodoro : { focus: 25, short: 5, long: 15, every: 4, autoBreak: true, autoFocus: false }; }
 
+/* som, aviso na tela e notificação do sistema, conforme o usuário escolheu */
+function announce(kind: Chime, title: string, body: string) {
+  const p = timerPrefs();
+  if (p.asked ? p.sound : !Store.loaded || Store.settings.notify.sound) chime(kind, p.tone, p.volume);
+  if (kind !== 'start') toast(title + ': ' + body, 'mark');
+  notifySystem(title, body);
+}
+function notifySystem(title: string, body: string) {
+  if (!timerPrefs().notify || notifyPermission() !== 'granted') return;
+  // o som já é nosso; a tag faz cada aviso substituir o anterior
+  systemNotification(title, { body, icon: '/icons/icon-192.png', badge: '/icons/icon-192.png', tag: 'mt-timer', renotify: true, silent: timerPrefs().sound });
+}
+
+/* Relógio num worker: com a aba em segundo plano, o navegador atrasa o
+   setInterval da página em até um minuto, e o aviso de fim chegaria tarde */
+function startClock(tick: () => void) {
+  const fallback = () => { loop = loop || setInterval(tick, 500); };
+  try {
+    const url = URL.createObjectURL(new Blob(['setInterval(() => postMessage(0), 500)'], { type: 'text/javascript' }));
+    const w = new Worker(url);
+    w.onmessage = tick;
+    w.onerror = fallback;
+  } catch { fallback(); }
+}
+
 export const Timer = {
   get state() { return state; },
   get active() { return !!state; },
@@ -52,7 +79,7 @@ export const Timer = {
     if (loaded) return;
     loaded = true;
     try { state = JSON.parse(localStorage.getItem(KEY) || 'null'); } catch { state = null; }
-    if (!loop) loop = setInterval(() => this.tick(), 500);
+    startClock(() => this.tick());
   },
   subscribe(fn: () => void) { listeners.add(fn); return () => { listeners.delete(fn); }; },
   getVersion() { return version; },
@@ -94,7 +121,16 @@ export const Timer = {
       notifiedEnd: false,
     };
     persist(); this.emit();
+    this.announceStart();
   },
+  startText(): [title: string, body: string] {
+    const sub = Store.subject(state?.subjectId)?.name || '';
+    const time = state?.target ? U.fmtMin(Math.round(state.target / 60)) : '';
+    return [this.phaseLabel() + ' iniciado', [time, sub].filter(Boolean).join(', ') || 'Bom estudo!'];
+  },
+  announceStart() { announce('start', ...this.startText()); },
+  /* só a notificação (quando a permissão chega depois de iniciar) */
+  notifyStart() { if (state) notifySystem(...this.startText()); },
   pause() {
     if (!state || !state.running) return;
     state.elapsedBefore = this.elapsed();
@@ -103,13 +139,23 @@ export const Timer = {
   },
   resume() {
     if (!state || state.running) return;
+    const fresh = state.elapsedBefore === 0;
     state.startedAt = now();
     state.running = true;
     persist(); this.emit();
+    if (fresh) this.announceStart(); // próxima fase do pomodoro começando
   },
   toggle() { if (!state) return; if (state.running) this.pause(); else this.resume(); },
   reset() { state = null; persist(); this.emit(); },
   setMeta(patch: Partial<Pick<TimerState, 'subjectId' | 'topicId' | 'type'>>) { if (!state) return; Object.assign(state, patch); persist(); this.emit(); },
+
+  /* os tempos do pomodoro mudaram com ele em andamento */
+  retime() {
+    if (!state || state.mode !== 'pomodoro') return;
+    const target = cfg()[state.phase] * 60;
+    if (target > this.elapsed()) state.target = target;
+    persist(); this.emit();
+  },
 
   /* avança para a próxima fase do pomodoro */
   nextPhase(fromTick = false) {
@@ -139,14 +185,15 @@ export const Timer = {
         const was = state.phase;
         this.nextPhase(true);
         const c = cfg();
-        if (was === 'focus') show('Pomodoro concluído', state.phase === 'long' ? 'Hora da pausa longa de ' + c.long + ' minutos.' : 'Hora da pausa curta de ' + c.short + ' minutos.', { tag: 'pomo', beep: 'break', system: true, silentLog: true });
-        else show('Pausa encerrada', 'Bora para mais um pomodoro.', { tag: 'pomo', beep: 'end', system: true, silentLog: true });
+        const rest = (state.phase === 'long' ? 'descanso longo de ' + c.long : 'descanso de ' + c.short) + ' min';
+        if (was === 'focus') announce('focusEnd', 'Foco concluído', state.running ? 'Começou o ' + rest + '.' : 'Continue quando quiser começar o ' + rest + '.');
+        else announce('breakEnd', 'Descanso encerrado', state.running ? 'Começou o foco de ' + c.focus + ' min.' : 'Continue quando quiser começar o foco de ' + c.focus + ' min.');
       } else if (state.mode === 'countdown' && !state.notifiedEnd) {
         state.elapsedBefore = state.target;
         state.running = false;
         state.notifiedEnd = true;
         persist();
-        show('Tempo encerrado', 'O temporizador chegou ao fim. Registre o estudo.', { tag: 'countdown', beep: 'end', system: true, silentLog: true });
+        announce('end', 'Tempo encerrado', 'O temporizador chegou ao fim. Registre o estudo.');
       }
     }
     this.emit();
@@ -161,7 +208,7 @@ export const Timer = {
     if (!state) return '';
     if (state.mode === 'stopwatch') return 'Cronômetro';
     if (state.mode === 'countdown') return 'Temporizador';
-    return state.phase === 'focus' ? 'Foco' : state.phase === 'long' ? 'Pausa longa' : 'Pausa curta';
+    return state.phase === 'focus' ? 'Foco' : state.phase === 'long' ? 'Descanso longo' : 'Descanso';
   },
   /* minutos para o registro da sessão ao encerrar */
   studiedMinutes() { return Math.max(1, Math.round(this.studiedSeconds() / 60)); },

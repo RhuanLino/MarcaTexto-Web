@@ -11,6 +11,10 @@ const nextConfig: NextConfig = {
   async rewrites() {
     return apiProxy ? [{ source: "/api/:path*", destination: `${apiProxy}/api/:path*` }] : [];
   },
+  // endereço antigo dos flashcards, antes de virarem aba de Revisões
+  async redirects() {
+    return [{ source: "/flashcards/:path*", destination: "/revisoes/flashcards/:path*", permanent: false }];
+  },
   // service worker sempre atualizado e sem cache do navegador (guia de PWA do Next)
   async headers() {
     return [

@@ -139,9 +139,8 @@ export function Edital() {
                       {topics.map((t, i) => {
                         const ts = Store.topicStats(s.id, t.id);
                         const last = Store.topicLastDate(s.id, t.id);
-                        const { cls, ...drop } = reorder.item(s.id, i);
                         return (
-                          <tr key={t.id} className={'lvl-' + t.level + (t.teoria ? ' is-done' : '') + cls} {...drop}>
+                          <tr key={t.id} className={'lvl-' + t.level + (t.teoria ? ' is-done' : '')} {...reorder.item(s.id, i)}>
                             {/* com busca ou filtro a ordem fica escondida, então não dá para arrastar */}
                             {!filtered && <td className="grip-cell"><button {...reorder.handle(s.id, i, topics.length)}><GripIcon /></button></td>}
                             <td className="topic">

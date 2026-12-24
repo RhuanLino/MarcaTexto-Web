@@ -69,7 +69,7 @@ const SECTIONS: Section[] = [
       { h: 'Menu lateral' },
       {
         list: [
-          '**Estudar**: Painel, Estudar agora, Cronômetro, Plano e ciclo, Edital verticalizado e Revisões. O número ao lado de Revisões mostra quantas estão pendentes.',
+          '**Estudar**: Painel, Estudar agora, Cronômetro, Plano e ciclo, Edital verticalizado e Revisões (com os flashcards). O número ao lado de Revisões mostra quantos tópicos estão pendentes.',
           '**Organizar**: Cronograma, Horários da semana e Histórico.',
           '**Acompanhar**: Estatísticas, Simulados, Redações e Competição.',
           'No rodapé ficam Configurações, esta Ajuda e o **Plano ativo**: clique nele para trocar de plano ou criar outro.',
@@ -101,7 +101,7 @@ const SECTIONS: Section[] = [
           '**Faixa de números**: questões e acertos da semana, dias seguidos de estudo (com o recorde) e quanto do edital já foi estudado.',
           '**Últimos 14 dias**: minutos estudados por dia, com a linha da meta diária.',
           '**Semana por disciplina**: como o tempo da semana se dividiu.',
-          '**Revisões de hoje**: as cinco primeiras pendentes, com o botão Revisar.',
+          '**Hoje: tópicos e cartões**: quantos tópicos e flashcards esperam por você, com link para cada um, e os cinco primeiros tópicos com o botão Revisar.',
           '**Agenda de hoje**: horários fixos, agendamentos do cronograma e o dia da prova.',
           '**Ciclo de estudos**: a volta atual e os próximos quatro blocos.',
           '**Constância**: um mapa das últimas 22 semanas. Quanto mais escuro, mais você estudou no dia.',
@@ -325,15 +325,68 @@ const SECTIONS: Section[] = [
       {
         list: [
           'Números do topo: atrasadas, para hoje, próximos 7 dias e concluídas (com a porcentagem feita no prazo).',
+          'No alto, **Tópicos** e **Flashcards** alternam entre as duas revisões. O que está abaixo vale para Tópicos.',
           'Abas: **Atrasadas e de hoje**, **Próximas** e **Concluídas**, agrupadas por dia.',
           '**Revisar**: abre o cronômetro com disciplina, tópico e tipo Revisão. Ao registrar, a revisão é concluída com os acertos da sessão.',
           '**Registrar**: registra a revisão sem cronômetro (30 min sugeridos).',
           '**✓ Feita**: conclui sem registrar tempo.',
+          '**Criar flashcard**: abre um cartão novo com a disciplina e o tópico preenchidos.',
           '**+1d**: adia um dia. **Lixeira**: exclui.',
         ],
       },
       { tip: 'A melhor revisão é tentar lembrar antes de olhar: feche o material, escreva o que lembra ou resolva questões, e só depois confira. Registrar os acertos é o que deixa a revisão adaptativa funcionar.' },
       'Excluir uma sessão no Histórico apaga também as revisões pendentes que ela gerou.',
+    ],
+  },
+  {
+    id: 'flashcards', group: 'Estudar', title: 'Flashcards', icon: 'cards', link: { href: '/revisoes/flashcards', label: 'Abrir Flashcards' },
+    summary: 'Cartões de pergunta e resposta com repetição espaçada, como no Anki.',
+    blocks: [
+      'Ficam na aba **Flashcards** da tela Revisões. Cada cartão volta na hora em que você estaria perto de esquecer: logo, se você errou; cada vez mais tarde, se você lembrou.',
+      { h: 'Estudar' },
+      {
+        steps: [
+          'Toque num baralho. Tente responder de cabeça antes de tocar em **Mostrar resposta**.',
+          'Diga como foi: **Errei**, **Difícil**, **Bom** ou **Fácil**. Embaixo de cada botão está quando o cartão volta.',
+          'Errou o botão? A seta no topo **desfaz** a última resposta.',
+        ],
+      },
+      'No celular o estudo ocupa a tela inteira. No teclado, espaço mostra a resposta, 1 a 4 respondem e Z desfaz.',
+      { h: 'Criar a partir de uma revisão' },
+      'Errou uma questão ou achou uma lacuna? O botão **Criar flashcard** já vem com a disciplina e o tópico. Ele fica em cada tópico de Revisões e do Estudar agora, no cronômetro em andamento e no registro de uma revisão ou de questões erradas. Se a disciplina ainda não tem baralho, o app cria um.',
+      { h: 'Cartões e revisão de tópico são separados' },
+      {
+        list: [
+          'Passar os cartões **não** marca a revisão do tópico como feita, e concluir a revisão não mexe nos cartões.',
+          'Os acertos dos cartões **não** entram na taxa de questões: neles é você quem se avalia, e o número ficaria inflado.',
+        ],
+      },
+      { h: 'Os três números' },
+      {
+        table: [
+          ['Novos', 'Cartões que você ainda não viu, até o limite do dia.'],
+          ['Aprendendo', 'Vistos há pouco ou errados: voltam em minutos.'],
+          ['Para revisar', 'Aprendidos, com a revisão vencendo hoje.'],
+        ],
+      },
+      { h: 'Tipos de cartão' },
+      {
+        table: [
+          ['Frente e verso', 'Pergunta e resposta. A versão invertida cria também o caminho contrário.'],
+          ['Digitar a resposta', 'Você escreve, e o app mostra o que faltou ou sobrou.'],
+          ['Lacunas', 'Selecione um trecho do texto e toque em Lacuna. Bom para letra de lei.'],
+          ['Oclusão de imagem', 'Cubra partes de um esquema, mapa ou tabela. Cada área vira um cartão.'],
+        ],
+      },
+      { h: 'Organizar' },
+      {
+        list: [
+          'O menu **⋯** do baralho adiciona cartões, importa uma lista, cria sub-baralhos e abre as opções (novos por dia, revisões por dia, etapas e retenção).',
+          'A aba **Cartões** busca, edita, suspende e exclui. A aba **Números** mostra respostas, retenção e revisões previstas.',
+        ],
+      },
+      { tip: 'Um fato por cartão. "Prazo do mandado de segurança?" funciona melhor do que "Fale sobre mandado de segurança".' },
+      'Os flashcards precisam de internet e ainda não entram no backup em JSON.',
     ],
   },
   {
@@ -343,7 +396,7 @@ const SECTIONS: Section[] = [
       { h: 'Três modos' },
       {
         table: [
-          ['Pomodoro', 'Ciclos de foco e pausa. Ajuste foco, pausa curta, pausa longa e de quantos em quantos pomodoros vem a longa. Pode iniciar as pausas e voltar ao foco sozinho.'],
+          ['Pomodoro', 'Ciclos de foco e descanso. Escolha um tempo pronto (25/5/15, 50/10/20 ou 90/20/30) ou defina foco, descanso, descanso longo e de quantos em quantos focos vem o longo. Pode iniciar o descanso e voltar ao foco sozinho. Com ele rodando, use **Ajustar tempos**.'],
           ['Cronômetro', 'Conta para cima, sem limite.'],
           ['Temporizador', 'Conta para baixo a partir da duração que você escolher. É o modo usado pelo "Iniciar timer" do ciclo.'],
         ],
@@ -352,10 +405,19 @@ const SECTIONS: Section[] = [
       {
         list: [
           'Escolha disciplina, tópico e tipo antes ou durante. A sugestão do ciclo já vem preenchida.',
-          '**Estudo efetivo** soma só o tempo de foco, sem as pausas.',
+          '**Estudo efetivo** soma só o tempo de foco, sem os descansos.',
           'A **barra de espaço** pausa e continua. O tempo segue contando se você trocar de tela; o chip no topo leva de volta.',
           '**Encerrar e registrar** abre o registro da sessão com o tempo preenchido.',
           '**Descartar cronômetro** joga o tempo fora sem registrar.',
+        ],
+      },
+      { h: 'Sons, notificações e janela flutuante' },
+      {
+        list: [
+          'Na primeira vez que você inicia, o app pergunta o que quer usar. Depois, mude em **Sons e avisos**. A escolha vale para o aparelho.',
+          '**Sons**: um para iniciar, um para o fim do foco, um para o fim do descanso e um para o fim do temporizador. Dá para escolher o timbre e o volume.',
+          '**Notificações**: do sistema, ao iniciar e ao terminar. O navegador pede a sua permissão. O app precisa estar aberto, mesmo que em segundo plano.',
+          '**Janela flutuante** (picture-in-picture): o tempo fica por cima dos outros programas, com pausar, pular e encerrar. Só no Chrome e no Edge para computador.',
         ],
       },
       { h: 'Hoje' },

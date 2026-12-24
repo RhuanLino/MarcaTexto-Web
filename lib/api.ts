@@ -27,13 +27,15 @@ export const Auth = {
   onUnauthorized(fn: (() => void) | null) { onUnauthorized = fn; },
 };
 
-async function request<T>(method: string, path: string, body?: unknown, auth = true): Promise<T> {
+/* body: objeto (vai como JSON) ou arquivo (vai como está, com o próprio tipo) */
+async function send(method: string, path: string, body?: unknown, auth = true): Promise<Response> {
   const headers: Record<string, string> = {};
-  if (body !== undefined) headers['Content-Type'] = 'application/json';
+  const file = body instanceof Blob;
+  if (body !== undefined) headers['Content-Type'] = file ? body.type : 'application/json';
   if (auth && Auth.token) headers.Authorization = 'Bearer ' + Auth.token;
   let res: Response;
   try {
-    res = await fetch(API_URL + path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
+    res = await fetch(API_URL + path, { method, headers, body: body === undefined ? undefined : file ? body : JSON.stringify(body) });
   } catch {
     throw new ApiError(0, 'Sem conexão com o servidor. Confira a internet ou se a API está no ar.');
   }
@@ -48,6 +50,11 @@ async function request<T>(method: string, path: string, body?: unknown, auth = t
     if (!msg || msg === 'Invalid request content.') msg = res.status === 400 ? 'Dados inválidos.' : 'Erro ' + res.status + ' na API.';
     throw new ApiError(res.status, msg);
   }
+  return res;
+}
+
+async function request<T>(method: string, path: string, body?: unknown, auth = true): Promise<T> {
+  const res = await send(method, path, body, auth);
   const text = res.status === 204 ? '' : await res.text();
   return (text ? JSON.parse(text) : undefined) as T;
 }
@@ -58,6 +65,8 @@ export const http = {
   put: <T>(path: string, body: unknown) => request<T>('PUT', path, body),
   patch: <T>(path: string, body: unknown) => request<T>('PATCH', path, body),
   del: <T = void>(path: string) => request<T>('DELETE', path),
+  /* arquivo da conta (o endereço exige o token, então não serve direto num <img>) */
+  blob: async (path: string) => (await send('GET', path)).blob(),
 };
 
 interface TokenResponse { token: string; tokenType: string; expiresAt: number; user: Account }

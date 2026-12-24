@@ -6,10 +6,11 @@ import { useEffect, useState } from 'react';
 import { STUDY_TYPES, Store } from '@/lib/store';
 import { useStore } from '@/lib/useStore';
 import { Timer, useTimer, type TimerMode, type TimerState } from '@/lib/timer';
-import { beep } from '@/lib/notify';
+import { Pip, usePipWindow } from '@/lib/pip';
 import * as U from '@/lib/utils';
 import { SubjectSelect, TopicSelect, TypeSelect, useDialogs } from '../Dialogs';
 import { Icon } from '../Icon';
+import { PomodoroFields, pomoForm, savePomo } from '../TimerSettings';
 import { SubjectDot, subjectName } from '../ui';
 import { NoPlan } from './NoPlan';
 
@@ -24,7 +25,7 @@ export function Cronometro() {
   // barra de espaço pausa e continua
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if ((e.target as Element).matches?.('input, textarea, select, [contenteditable]')) return;
+      if ((e.target as Element).matches?.('input, textarea, select, [contenteditable]') || document.querySelector('.modal-backdrop')) return;
       if (e.key === ' ' && Timer.active) { e.preventDefault(); Timer.toggle(); }
     };
     document.addEventListener('keydown', onKey);
@@ -45,7 +46,8 @@ export function Cronometro() {
 
 /* ---------- antes de começar ---------- */
 function Setup() {
-  const c = Store.settings.pomodoro;
+  const dialogs = useDialogs();
+  const [pomo, setPomo] = useState(pomoForm);
   const cyc = Store.cycleState();
   const next = cyc && cyc.currentIndex >= 0 ? cyc.items[cyc.currentIndex] : null;
   const [mode, setModeState] = useState<TimerMode>(() => {
@@ -53,26 +55,14 @@ function Setup() {
   });
   const [f, setF] = useState({
     subjectId: next?.subjectId || '', topicId: '', type: 'teoria', minutes: next ? next.minutes - next.done : 50,
-    focus: c.focus, short: c.short, long: c.long, every: c.every, autoBreak: c.autoBreak, autoFocus: c.autoFocus,
   });
   const set = (patch: Partial<typeof f>) => setF((x) => ({ ...x, ...patch }));
   const setMode = (m: TimerMode) => { setModeState(m); try { localStorage.setItem(MODE_KEY, m); } catch { /* ok */ } };
 
   const start = () => {
-    const pc = Store.settings.pomodoro;
-    pc.focus = U.clamp(Number(f.focus) || 25, 1, 180);
-    pc.short = U.clamp(Number(f.short) || 5, 1, 60);
-    pc.long = U.clamp(Number(f.long) || 15, 1, 90);
-    pc.every = U.clamp(Number(f.every) || 4, 1, 12);
-    pc.autoBreak = f.autoBreak; pc.autoFocus = f.autoFocus;
-    Store.commit();
-    Timer.start({ mode, subjectId: f.subjectId, topicId: f.topicId, type: f.type, minutes: f.minutes });
-    beep();
+    if (mode === 'pomodoro') savePomo(pomo);
+    dialogs.startTimer({ mode, subjectId: f.subjectId, topicId: f.topicId, type: f.type, minutes: f.minutes });
   };
-
-  const num = (k: 'focus' | 'short' | 'long' | 'every', label: string) => (
-    <label className="field"><span>{label}</span><input className="input num" type="number" min={1} value={f[k]} onChange={(e) => set({ [k]: Number(e.target.value) })} /></label>
-  );
 
   return (
     <section className="timer-face">
@@ -92,17 +82,12 @@ function Setup() {
         </div>
         {mode === 'pomodoro' && (
           <fieldset style={{ border: '1px solid var(--line)', borderRadius: 12, padding: '12px 14px' }}>
-            <legend className="small" style={{ fontWeight: 700, padding: '0 6px' }}>Pomodoro</legend>
-            <div className="form-grid" style={{ gridTemplateColumns: 'repeat(4,minmax(0,1fr))' }}>
-              {num('focus', 'Foco')}{num('short', 'Pausa curta')}{num('long', 'Pausa longa')}{num('every', 'Longa a cada')}
-            </div>
-            <div className="row" style={{ marginTop: 10 }}>
-              <label className="check small"><input type="checkbox" checked={f.autoBreak} onChange={(e) => set({ autoBreak: e.target.checked })} /> Iniciar pausas sozinho</label>
-              <label className="check small"><input type="checkbox" checked={f.autoFocus} onChange={(e) => set({ autoFocus: e.target.checked })} /> Voltar ao foco sozinho</label>
-            </div>
+            <legend className="small" style={{ fontWeight: 700, padding: '0 6px' }}>Tempos do pomodoro</legend>
+            <PomodoroFields value={pomo} onChange={(p) => setPomo((x) => ({ ...x, ...p }))} />
           </fieldset>
         )}
         <button className="btn mark lg" type="submit"><Icon name="play" />Começar</button>
+        <button className="btn ghost sm" type="button" style={{ alignSelf: 'center' }} onClick={dialogs.openTimerPrefs}><Icon name="bell" />Sons e avisos</button>
         {next && <p className="muted small" style={{ textAlign: 'center', margin: 0 }}>Sugestão do ciclo: {subjectName(next.subjectId)}, faltam {U.fmtMin(next.minutes - next.done)}.</p>}
       </form>
     </section>
@@ -111,8 +96,11 @@ function Setup() {
 
 /* ---------- cronômetro em andamento ---------- */
 function Active({ st, onFinish, confirm }: { st: TimerState; onFinish: () => void; confirm: (m: string, o?: { ok?: string; danger?: boolean }) => Promise<boolean> }) {
+  const dialogs = useDialogs();
+  const pip = usePipWindow();
   const c = Store.settings.pomodoro;
   const isBreak = st.mode === 'pomodoro' && st.phase !== 'focus';
+  const over = st.mode === 'countdown' && st.notifiedEnd;
   const frac = st.mode === 'stopwatch' ? (Timer.elapsed() % 3600) / 3600 : st.target ? Math.min(1, Timer.elapsed() / st.target) : 0;
   const filled = st.pomoCount % c.every || (st.pomoCount && st.phase === 'long' ? c.every : 0);
 
@@ -125,7 +113,7 @@ function Active({ st, onFinish, confirm }: { st: TimerState; onFinish: () => voi
         </svg>
         <div className="readout">
           <div className="time" role="timer" aria-live="off">{Timer.display()}</div>
-          <div className="phase">{Timer.phaseLabel()}{st.running ? '' : ' (pausado)'}</div>
+          <div className="phase">{over ? 'Tempo encerrado' : Timer.phaseLabel()}{st.running || over ? '' : ' (pausado)'}</div>
           {st.mode === 'pomodoro' && (
             <div className="pomo-dots" aria-label={st.pomoCount + ' pomodoros concluídos'}>
               {Array.from({ length: c.every }, (_, i) => <i key={i} className={i < filled ? 'on' : ''} />)}
@@ -138,19 +126,27 @@ function Active({ st, onFinish, confirm }: { st: TimerState; onFinish: () => voi
         {st.mode === 'pomodoro' ? ', ' + U.plural(st.pomoCount, 'pomodoro', 'pomodoros') : ''}
       </div>
       <div className="timer-controls">
-        <button className={'btn lg ' + (st.running ? '' : 'mark')} onClick={() => Timer.toggle()}>
-          {st.running ? <><Icon name="pause" />Pausar</> : <><Icon name="play" />Continuar</>}
-        </button>
+        {!over && (
+          <button className={'btn lg ' + (st.running ? '' : 'mark')} onClick={() => Timer.toggle()}>
+            {st.running ? <><Icon name="pause" />Pausar</> : <><Icon name="play" />Continuar</>}
+          </button>
+        )}
         {st.mode === 'pomodoro' && (
-          <button className="btn lg" onClick={() => Timer.nextPhase(false)}><Icon name="skip" />{isBreak ? 'Pular pausa' : 'Encerrar pomodoro'}</button>
+          <button className="btn lg" onClick={() => Timer.nextPhase(false)}><Icon name="skip" />{isBreak ? 'Pular descanso' : 'Encerrar foco'}</button>
         )}
         <button className="btn primary lg" onClick={onFinish}><Icon name="stop" />Encerrar e registrar</button>
+      </div>
+      <div className="timer-controls" style={{ gap: 4 }}>
+        {st.mode === 'pomodoro' && <button className="btn ghost sm" onClick={dialogs.openPomodoro}><Icon name="timer" />Ajustar tempos</button>}
+        <button className="btn ghost sm" onClick={dialogs.openTimerPrefs}><Icon name="bell" />Sons e avisos</button>
+        {Pip.supported() && <button className="btn ghost sm" aria-pressed={!!pip} onClick={() => (pip ? Pip.close() : Pip.open())}><Icon name="pip" />{pip ? 'Fechar janela flutuante' : 'Janela flutuante'}</button>}
       </div>
       <form className="form-grid three" style={{ width: '100%', textAlign: 'left' }} onSubmit={(e) => e.preventDefault()}>
         <label className="field"><span>Disciplina</span><SubjectSelect value={st.subjectId} onChange={(subjectId) => Timer.setMeta({ subjectId, topicId: '' })} /></label>
         <label className="field"><span>Tópico</span><TopicSelect subjectId={st.subjectId} value={st.topicId} onChange={(topicId) => Timer.setMeta({ topicId })} /></label>
         <label className="field"><span>Tipo</span><TypeSelect value={st.type} onChange={(type) => Timer.setMeta({ type: type as TimerState['type'] })} /></label>
       </form>
+      <button className="btn sm" onClick={() => dialogs.openFlashcard({ subjectId: st.subjectId, topicId: st.topicId })}><Icon name="cards" />Criar flashcard</button>
       <button className="btn ghost sm danger" onClick={async () => {
         if (await confirm('Descartar o tempo deste cronômetro sem registrar?', { danger: true, ok: 'Descartar' })) Timer.reset();
       }}>Descartar cronômetro</button>

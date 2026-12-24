@@ -78,7 +78,7 @@ export function Revisoes() {
               <h3 className="small" style={{ margin: '14px 0 2px', color: tab === 'pendentes' && k < today ? 'var(--bad)' : 'var(--ink-2)' }}>
                 {(tab === 'feitas' ? 'Feitas ' : '') + (tab === 'feitas' ? rel : cap(rel)) + (rel.includes('/') ? '' : ', ' + U.fmtDate(k))}
               </h3>
-              <ul className="list">
+              <ul className="list rev-list">
                 {groups[k].map((r) => {
                   const sess = r.sessionId ? Store.d.sessions.find((x) => x.id === r.sessionId) : null;
                   return (
@@ -94,6 +94,7 @@ export function Revisoes() {
                         </div>
                         <ReviewParts parts={r.parts} />
                       </div>
+                      <button className="btn sm ghost" onClick={() => dialogs.openFlashcard({ subjectId: r.subjectId, topicId: r.topicId })}><Icon name="cards" />Criar flashcard</button>
                       {r.done ? (
                         <button className="btn sm ghost" onClick={action(() => Store.undoReview(r.id))}>Desfazer</button>
                       ) : <>

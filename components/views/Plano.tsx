@@ -110,9 +110,8 @@ function Ciclo({ plan }: { plan: Plan }) {
             {st.items.map((it, i) => {
               const s = Store.subject(it.subjectId);
               const current = i === st.currentIndex;
-              const { cls, ...drop } = reorder.item('cycle', i);
               return (
-                <div key={it.id} className={'cycle-item' + (current ? ' current' : '') + (it.complete ? ' done' : '') + cls} {...drop}>
+                <div key={it.id} className={'cycle-item' + (current ? ' current' : '') + (it.complete ? ' done' : '')} {...reorder.item('cycle', i)}>
                   <button {...reorder.handle('cycle', i, st.items.length)} className="grip outside"><GripIcon /></button>
                   <span className="n">{i + 1}</span>
                   <div className="row" style={{ gap: 8 }}>
@@ -217,9 +216,8 @@ function Disciplinas({ plan }: { plan: Plan }) {
             {subs.map((s, i) => {
               const t = Store.totals(Store.sessions({ subjectId: s.id }));
               const p = Store.subjectProgress(s);
-              const { cls, ...drop } = reorder.item('subjects', i);
               return (
-                <tr key={s.id} className={cls.trim() || undefined} {...drop}>
+                <tr key={s.id} {...reorder.item('subjects', i)}>
                   <td className="grip-cell"><button {...reorder.handle('subjects', i, subs.length)}><GripIcon /></button></td>
                   <td><div className="row" style={{ gap: 8, flexWrap: 'nowrap' }}><SubjectDot s={s} /><strong>{s.name}</strong></div></td>
                   <td className="c num">{s.weight}</td>

@@ -90,6 +90,8 @@ lib/
   sync.ts                 envio das alterações para a API em segundo plano
   store.ts                dados em memória e regras (porta do js/store.js)
   challenges.ts           desafios e ranking da competição
+  flashcards.ts           cliente dos flashcards (a API escolhe o cartão e o intervalo)
+  flashText.ts            lacunas, Markdown, resposta digitada e importação
   useStore.ts             hook que re-renderiza quando o Store salva
   toast.ts                avisos rápidos
   nav.ts                  menu e lista de telas
@@ -101,6 +103,8 @@ components/
   charts.tsx              barras, rosca, mapa de constância e tooltip
   ui.tsx                  Modal, Popover, Toaster, Avatar, etc.
   Icon.tsx                ícones
+  ReviewTabs.tsx          abas Tópicos e Flashcards da tela Revisões
+  flash/                  conteúdo e editor dos flashcards
   views/                  uma tela por arquivo
 ```
 

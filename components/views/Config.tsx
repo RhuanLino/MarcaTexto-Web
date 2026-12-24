@@ -16,6 +16,7 @@ import * as U from '@/lib/utils';
 import { ImportBackupButton } from '../BackupImport';
 import { useDialogs } from '../Dialogs';
 import { Icon } from '../Icon';
+import { PomodoroFields, pomoForm, savePomo } from '../TimerSettings';
 import { Avatar } from '../ui';
 import Link from 'next/link';
 
@@ -113,11 +114,11 @@ function Conta() {
 
 /* ---------- estudo e revisões ---------- */
 function Estudo() {
+  const [pomo, setPomo] = useState(pomoForm);
   const s = Store.settings;
   const [f, setF] = useState(() => ({
     autoReviews: s.autoReviews, intervals: s.reviewIntervals.join(', '),
-    focus: String(s.pomodoro.focus), short: String(s.pomodoro.short), long: String(s.pomodoro.long), every: String(s.pomodoro.every),
-    autoBreak: s.pomodoro.autoBreak, autoFocus: s.pomodoro.autoFocus, cpl: String(s.essayCharsPerLine),
+    cpl: String(s.essayCharsPerLine),
   }));
   const set = (patch: Partial<typeof f>) => setF((o) => ({ ...o, ...patch }));
 
@@ -128,20 +129,13 @@ function Estudo() {
     const num = (v: string, def: number, lo: number, hi: number) => U.clamp(Number(v) || def, lo, hi);
     s.autoReviews = f.autoReviews;
     s.reviewIntervals = Array.from(new Set(ints)).sort((a, b) => a - b);
-    Object.assign(s.pomodoro, {
-      focus: num(f.focus, 25, 1, 180), short: num(f.short, 5, 1, 60), long: num(f.long, 15, 1, 90), every: num(f.every, 4, 1, 12),
-      autoBreak: f.autoBreak, autoFocus: f.autoFocus,
-    });
     s.essayCharsPerLine = num(f.cpl, 70, 30, 140);
-    Store.commit();
+    savePomo(pomo); // também grava o resto
+    setPomo(pomoForm());
     // mostra os valores como ficaram depois de ajustados aos limites
-    set({ intervals: s.reviewIntervals.join(', '), focus: String(s.pomodoro.focus), short: String(s.pomodoro.short), long: String(s.pomodoro.long), every: String(s.pomodoro.every), cpl: String(s.essayCharsPerLine) });
+    set({ intervals: s.reviewIntervals.join(', '), cpl: String(s.essayCharsPerLine) });
     toast('Configurações salvas.', 'ok');
   };
-
-  const numField = (k: 'focus' | 'short' | 'long' | 'every', label: string) => (
-    <label className="field"><span>{label}</span><input className="input num" type="number" min="1" value={f[k]} onChange={(e) => set({ [k]: e.target.value })} /></label>
-  );
 
   return (
     <form className="stack" onSubmit={save}>
@@ -157,16 +151,7 @@ function Estudo() {
       </section>
       <section className="panel stack">
         <h2 className="section-title" style={{ margin: 0 }}>Pomodoro</h2>
-        <div className="form-grid" style={{ gridTemplateColumns: 'repeat(4, minmax(0, 1fr))' }}>
-          {numField('focus', 'Foco (min)')}
-          {numField('short', 'Pausa curta')}
-          {numField('long', 'Pausa longa')}
-          {numField('every', 'Longa a cada')}
-        </div>
-        <div className="row">
-          <label className="check"><input type="checkbox" checked={f.autoBreak} onChange={(e) => set({ autoBreak: e.target.checked })} /> Iniciar pausas sozinho</label>
-          <label className="check"><input type="checkbox" checked={f.autoFocus} onChange={(e) => set({ autoFocus: e.target.checked })} /> Voltar ao foco sozinho</label>
-        </div>
+        <PomodoroFields value={pomo} onChange={(p) => setPomo((x) => ({ ...x, ...p }))} />
       </section>
       <section className="panel stack">
         <h2 className="section-title" style={{ margin: 0 }}>Redação</h2>
@@ -187,6 +172,7 @@ const PERM_TXT: Record<string, [string, string]> = {
 };
 
 function Notificacoes() {
+  const dialogs = useDialogs();
   const n = Store.settings.notify;
   const [perm, setPerm] = useState<string>(() => notifyPermission());
   const [f, setF] = useState(() => ({ ...n, scheduleLead: String(n.scheduleLead), eventLead: String(n.eventLead) }));
@@ -212,7 +198,7 @@ function Notificacoes() {
           <span className={'chip ' + permTxt[1]}>Sistema: {permTxt[0]}</span>
         </div>
         <label className="check"><input type="checkbox" checked={f.enabled} onChange={(e) => set({ enabled: e.target.checked })} /> Ativar lembretes de horários, agendamentos, revisões e meta diária</label>
-        <label className="check"><input type="checkbox" checked={f.sound} onChange={(e) => set({ sound: e.target.checked })} /> Tocar som nos avisos e no fim do pomodoro</label>
+        <label className="check"><input type="checkbox" checked={f.sound} onChange={(e) => set({ sound: e.target.checked })} /> Tocar som nos lembretes</label>
         <div className="form-grid">
           <label className="field"><span>Avisar antes dos horários fixos (min)</span><input className="input num" type="number" min="0" value={f.scheduleLead} onChange={(e) => set({ scheduleLead: e.target.value })} /></label>
           <label className="field"><span>Avisar antes dos agendamentos (min)</span><input className="input num" type="number" min="0" value={f.eventLead} onChange={(e) => set({ eventLead: e.target.value })} /></label>
@@ -229,6 +215,11 @@ function Notificacoes() {
           )}
           <button className="btn primary" type="submit">Salvar</button>
         </div>
+      </section>
+      <section className="panel stack">
+        <h2 className="section-title" style={{ margin: 0 }}>Cronômetro</h2>
+        <p className="small" style={{ margin: 0 }}>Sons, notificações ao iniciar e terminar e janela flutuante. Valem só para este aparelho.</p>
+        <div className="row"><button className="btn" type="button" onClick={dialogs.openTimerPrefs}><Icon name="bell" />Sons e avisos do cronômetro</button></div>
       </section>
       <section className="panel">
         <h3 style={{ marginTop: 0 }}>Como funcionam</h3>

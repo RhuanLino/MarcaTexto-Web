@@ -4,15 +4,23 @@
    Qualquer componente chama useDialogs().openSession(...) etc. */
 
 import { createContext, useCallback, useContext, useMemo, useState } from 'react';
+import dynamic from 'next/dynamic';
 import { useRouter } from 'next/navigation';
 import { COLORS, PROFILE_COLORS, REVIEW_TRIGGER_TYPES, STUDY_TYPES, Store } from '@/lib/store';
 import { toast } from '@/lib/toast';
 import * as U from '@/lib/utils';
 import type { Plan, Session, Subject } from '@/lib/types';
-import { Timer, type TimerMode } from '@/lib/timer';
+import { Pip } from '@/lib/pip';
+import { Timer, type StartOpts, type TimerMode } from '@/lib/timer';
+import { timerPrefs } from '@/lib/timerPrefs';
 import { Icon } from './Icon';
 import { pendingSteps } from '@/lib/roteiro';
+import { PomodoroFields, PomodoroModal, TimerPrefsModal, pomoForm, savePomo } from './TimerSettings';
 import { EmojiPick, Modal, Swatches, subjectName } from './ui';
+import type { CardPreset } from './flash/Editor';
+
+// só carrega o editor de cartões quando alguém abre
+const QuickCard = dynamic(() => import('./flash/Editor').then((m) => m.QuickCard), { ssr: false });
 
 export interface SessionOpts {
   session?: Session;
@@ -38,8 +46,16 @@ interface Dialogs {
   openSession: (o?: SessionOpts) => void;
   /* escolher modo e começar o cronômetro */
   openStart: (preset?: StartPreset) => void;
+  /* começa a contar; na primeira vez pergunta sobre sons, notificações e janela flutuante */
+  startTimer: (o: StartOpts) => void;
+  /* sons, notificações e janela flutuante do cronômetro */
+  openTimerPrefs: () => void;
+  /* tempos do pomodoro */
+  openPomodoro: () => void;
   /* encerra o cronômetro e abre o registro já preenchido */
   finishTimer: () => void;
+  /* novo flashcard com disciplina e tópico preenchidos; abre por cima de outro diálogo */
+  openFlashcard: (preset?: CardPreset) => void;
   /* editar nome, ícone e cor da conta */
   openProfile: () => void;
   /* nova disciplina (sem argumento) ou editar uma existente */
@@ -54,6 +70,7 @@ type Open =
   | { kind: 'plan'; plan: Plan | null }
   | { kind: 'session'; opts: SessionOpts }
   | { kind: 'start'; preset: StartPreset }
+  | { kind: 'pomodoro' }
   | { kind: 'profile' }
   | { kind: 'subject'; sub: Subject | null; onDone?: (s: Subject) => void }
   | { kind: 'confirm'; message: string; o: { title?: string; ok?: string; danger?: boolean }; resolve: (ok: boolean) => void };
@@ -62,6 +79,17 @@ export function DialogsProvider({ children }: { children: React.ReactNode }) {
   const [open, setOpen] = useState<Open | null>(null);
   const router = useRouter();
   const close = useCallback(() => setOpen(null), []);
+  const [card, setCard] = useState<CardPreset | null>(null);
+  const closeCard = useCallback(() => setCard(null), []);
+  const [prefs, setPrefs] = useState<{ start?: StartOpts } | null>(null);
+  const closePrefs = useCallback(() => setPrefs(null), []);
+  // chamada direto no clique: a janela flutuante só abre assim
+  const begin = useCallback((o: StartOpts) => {
+    Timer.start(o);
+    if (timerPrefs().pip) Pip.open();
+    if (window.location.pathname !== '/cronometro') router.push('/cronometro');
+    else window.scrollTo({ top: 0, behavior: 'smooth' });
+  }, [router]);
 
   const api = useMemo<Dialogs>(() => {
     const confirm: Dialogs['confirm'] = (message, o = {}) => new Promise((resolve) => setOpen({ kind: 'confirm', message, o, resolve }));
@@ -76,6 +104,9 @@ export function DialogsProvider({ children }: { children: React.ReactNode }) {
       if (!Store.plan()) { router.push('/plano'); return; }
       setOpen({ kind: 'start', preset });
     },
+    startTimer: (o) => { if (timerPrefs().asked) begin(o); else setPrefs({ start: o }); },
+    openTimerPrefs: () => setPrefs({}),
+    openPomodoro: () => setOpen({ kind: 'pomodoro' }),
     finishTimer: () => {
       const st = Timer.state;
       if (!st) return;
@@ -90,10 +121,11 @@ export function DialogsProvider({ children }: { children: React.ReactNode }) {
       });
     },
     openSubject: (sub = null, onDone) => setOpen({ kind: 'subject', sub, onDone }),
+    openFlashcard: (preset = {}) => setCard(preset),
     openProfile: () => setOpen({ kind: 'profile' }),
     confirm,
   };
-  }, [router]);
+  }, [router, begin]);
 
   return (
     <Ctx.Provider value={api}>
@@ -103,6 +135,8 @@ export function DialogsProvider({ children }: { children: React.ReactNode }) {
         {open?.kind === 'session' && <SessionModal opts={open.opts} onClose={close} />}
         {open?.kind === 'subject' && <SubjectModal sub={open.sub} onDone={open.onDone} onClose={close} />}
         {open?.kind === 'start' && <StartModal preset={open.preset} onClose={close} />}
+        {open?.kind === 'pomodoro' && <PomodoroModal onClose={close} />}
+        {prefs && <TimerPrefsModal start={prefs.start} onStart={begin} onClose={closePrefs} />}
         {open?.kind === 'profile' && <ProfileModal onClose={close} />}
         {open?.kind === 'confirm' && (
           <Modal
@@ -117,6 +151,7 @@ export function DialogsProvider({ children }: { children: React.ReactNode }) {
             <p>{open.message}</p>
           </Modal>
         )}
+        {card && <QuickCard preset={card} onClose={closeCard} />}
       </div>
     </Ctx.Provider>
   );
@@ -178,6 +213,7 @@ function SessionModal({ opts, onClose }: { opts: SessionOpts; onClose: () => voi
     markTopic: true, createReviews: s.autoReviews,
   });
   const set = (patch: Partial<typeof f>) => setF((x) => ({ ...x, ...patch }));
+  const dialogs = useDialogs();
   const [confirmDiscard, setConfirmDiscard] = useState(false);
   const subs = Store.subjects();
   const sub = Store.subject(f.subjectId);
@@ -246,6 +282,12 @@ function SessionModal({ opts, onClose }: { opts: SessionOpts; onClose: () => voi
         </div>
         <label className="field"><span>Questões certas</span><input className="input num" type="number" min={0} value={f.right} placeholder="0" onChange={(e) => set({ right: e.target.value })} /></label>
         <label className="field"><span>Questões erradas</span><input className="input num" type="number" min={0} value={f.wrong} placeholder="0" onChange={(e) => set({ wrong: e.target.value })} /></label>
+        {f.subjectId && (f.type === 'revisao' || Number(f.wrong) > 0) && (
+          <div className="full row">
+            <span className="muted small">Errou uma questão ou achou uma lacuna?</span>
+            <button type="button" className="btn sm" onClick={() => dialogs.openFlashcard({ subjectId: f.subjectId, topicId: f.topicId })}><Icon name="cards" />Criar flashcard</button>
+          </div>
+        )}
         <label className="field"><span>Página inicial</span><input className="input num" type="number" min={0} value={f.pageFrom} onChange={(e) => set({ pageFrom: e.target.value })} /></label>
         <label className="field"><span>Página final</span><input className="input num" type="number" min={0} value={f.pageTo} onChange={(e) => set({ pageTo: e.target.value })} /></label>
         <label className="field full"><span>Anotações</span><textarea className="input" rows={2} value={f.notes} placeholder="O que ficou de dúvida, material usado, etc." onChange={(e) => set({ notes: e.target.value })} /></label>
@@ -323,8 +365,8 @@ export function TypeSelect({ value, onChange }: { value: string; onChange: (t: s
 
 /* ---------- escolher modo antes de iniciar o cronômetro ---------- */
 function StartModal({ preset, onClose }: { preset: StartPreset; onClose: () => void }) {
-  const router = useRouter();
-  const c = Store.settings.pomodoro;
+  const dialogs = useDialogs();
+  const [pomo, setPomo] = useState(pomoForm);
   const [f, setF] = useState({
     subjectId: preset.subjectId || '', topicId: preset.topicId || '', type: preset.type || 'teoria',
     mode: (preset.mode || 'pomodoro') as TimerMode, minutes: preset.minutes || 50,
@@ -336,8 +378,8 @@ function StartModal({ preset, onClose }: { preset: StartPreset; onClose: () => v
       onClose={onClose}
       actions={[{ label: 'Cancelar' }, {
         label: <><Icon name="play" />Começar</>, cls: 'mark', onClick: () => {
-          Timer.start({ ...f, reviewId: preset.reviewId });
-          router.push('/cronometro');
+          if (f.mode === 'pomodoro') savePomo(pomo);
+          dialogs.startTimer({ ...f, reviewId: preset.reviewId });
         },
       }]}
     >
@@ -347,7 +389,7 @@ function StartModal({ preset, onClose }: { preset: StartPreset; onClose: () => v
         <label className="field"><span>Tipo de estudo</span><TypeSelect value={f.type} onChange={(type) => set({ type })} /></label>
         <label className="field"><span>Modo</span>
           <select className="input" value={f.mode} onChange={(e) => set({ mode: e.target.value as TimerMode })}>
-            <option value="pomodoro">Pomodoro ({c.focus}/{c.short} min)</option>
+            <option value="pomodoro">Pomodoro</option>
             <option value="stopwatch">Cronômetro livre</option>
             <option value="countdown">Temporizador</option>
           </select>
@@ -357,6 +399,7 @@ function StartModal({ preset, onClose }: { preset: StartPreset; onClose: () => v
             <input className="input num" type="number" min={1} value={f.minutes} onChange={(e) => set({ minutes: Number(e.target.value) })} />
           </label>
         )}
+        {f.mode === 'pomodoro' && <div className="full"><PomodoroFields value={pomo} onChange={(p) => setPomo((x) => ({ ...x, ...p }))} /></div>}
       </div>
     </Modal>
   );

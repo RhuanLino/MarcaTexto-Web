@@ -214,6 +214,7 @@ const stepLabel = (r: Review) => (r.source === 'cycle'
 
 
 function ReviewRow({ plan, r }: { plan: Plan; r: Review }) {
+  const dialogs = useDialogs();
   const [qs, setQs] = useState('');
   const [ok, setOk] = useState('');
   const late = U.diffDays(r.dueDate, U.today());
@@ -231,6 +232,7 @@ function ReviewRow({ plan, r }: { plan: Plan; r: Review }) {
       </div>
       <input className="input num" style={{ width: 84 }} type="number" min={0} placeholder="Questões" aria-label="Questões feitas" value={qs} onChange={(e) => setQs(e.target.value)} />
       <input className="input num" style={{ width: 84 }} type="number" min={0} placeholder="Acertos" aria-label="Acertos" value={ok} onChange={(e) => setOk(e.target.value)} />
+      <button className="btn sm ghost" onClick={() => dialogs.openFlashcard({ subjectId: r.subjectId, topicId: r.topicId })}><Icon name="cards" />Criar flashcard</button>
       <button className="btn sm" onClick={done}><Icon name="check" />Feita</button>
     </li>
   );

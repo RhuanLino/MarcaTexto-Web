@@ -4,28 +4,69 @@
 
 import { Store } from './store';
 import { toast } from './toast';
+import type { Tone } from './timerPrefs';
 import * as U from './utils';
 
 let ac: AudioContext | null = null;
 
-/* Som gerado com Web Audio, sem arquivos */
-export function beep(kind: 'tick' | 'break' | 'end' = 'tick') {
+/* O navegador só libera o áudio depois de um clique ou tecla. Se ainda estiver
+   preso, tenta liberar; se demorar, desiste (som atrasado só confunde). */
+function withAudio(play: (ctx: AudioContext) => void) {
   try {
     const Ctx = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
     if (!Ctx) return;
-    ac = ac || new Ctx();
-    const notes = kind === 'break' ? [660, 880] : kind === 'end' ? [880, 660, 880] : [740];
-    notes.forEach((f, i) => {
-      const o = ac!.createOscillator(), g = ac!.createGain();
-      o.type = 'sine'; o.frequency.value = f;
-      const t0 = ac!.currentTime + i * 0.22;
-      g.gain.setValueAtTime(0.0001, t0);
-      g.gain.exponentialRampToValueAtTime(0.3, t0 + 0.02);
-      g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.2);
-      o.connect(g); g.connect(ac!.destination);
-      o.start(t0); o.stop(t0 + 0.22);
-    });
+    const ctx = ac = ac || new Ctx();
+    if (ctx.state === 'running') { play(ctx); return; }
+    const asked = Date.now();
+    ctx.resume().then(() => { if (Date.now() - asked < 1500) play(ctx); }).catch(() => { /* sem áudio */ });
   } catch { /* sem áudio */ }
+}
+
+/* Deixa o áudio pronto no primeiro toque, para o som tocar mesmo se a página
+   foi recarregada com o cronômetro em andamento */
+export function unlockAudio() {
+  const go = () => { withAudio(() => {}); off(); };
+  const off = () => { document.removeEventListener('pointerup', go); document.removeEventListener('keydown', go); };
+  document.addEventListener('pointerup', go);
+  document.addEventListener('keydown', go);
+  return off;
+}
+
+function note(ctx: AudioContext, f: number, at: number, o: { type: OscillatorType; gain: number; attack: number; length: number }) {
+  const osc = ctx.createOscillator(), g = ctx.createGain();
+  osc.type = o.type; osc.frequency.value = f;
+  g.gain.setValueAtTime(0.0001, at);
+  g.gain.exponentialRampToValueAtTime(Math.max(0.0002, o.gain), at + o.attack);
+  g.gain.exponentialRampToValueAtTime(0.0001, at + o.length);
+  osc.connect(g); g.connect(ctx.destination);
+  osc.start(at); osc.stop(at + o.length + 0.02);
+}
+
+/* Som dos lembretes, gerado com Web Audio, sem arquivos */
+export function beep(kind: 'tick' | 'break' | 'end' = 'tick') {
+  const notes = kind === 'break' ? [660, 880] : kind === 'end' ? [880, 660, 880] : [740];
+  withAudio((ctx) => notes.forEach((f, i) => note(ctx, f, ctx.currentTime + i * 0.22, { type: 'sine', gain: 0.3, attack: 0.02, length: 0.2 })));
+}
+
+/* Sons do cronômetro: cada momento tem a sua melodia (o descanso desce, o foco
+   sobe), tocada no timbre e no volume escolhidos */
+export type Chime = 'start' | 'focusEnd' | 'breakEnd' | 'end';
+const MELODY: Record<Chime, number[]> = {
+  start: [523, 784], focusEnd: [1047, 784, 523], breakEnd: [523, 659, 1047], end: [880, 659, 880, 0, 880, 659, 880],
+};
+const VOICE: Record<Tone, { type: OscillatorType; gain: number; attack: number; length: number; step: number }> = {
+  sino: { type: 'sine', gain: 0.42, attack: 0.01, length: 1.1, step: 0.26 },
+  suave: { type: 'triangle', gain: 0.4, attack: 0.09, length: 0.75, step: 0.34 },
+  digital: { type: 'square', gain: 0.14, attack: 0.005, length: 0.13, step: 0.16 },
+};
+export function chime(kind: Chime, tone: Tone, volume: number) {
+  const v = VOICE[tone], gain = v.gain * (volume / 100);
+  withAudio((ctx) => MELODY[kind].forEach((f, i) => {
+    if (!f) return;
+    const at = ctx.currentTime + 0.02 + i * v.step;
+    note(ctx, f, at, { ...v, gain });
+    if (tone === 'sino') note(ctx, f * 2.76, at, { ...v, gain: gain * 0.25, length: 0.4 }); // brilho de metal
+  }));
 }
 
 export const notifyPermission = () => (typeof Notification === 'undefined' ? 'unsupported' : Notification.permission);
@@ -56,7 +97,7 @@ export function show(title: string, body = '', opts: ShowOpts = {}) {
 }
 
 /* Pelo service worker quando houver (obrigatório no Android); senão direto */
-async function systemNotification(title: string, o: NotificationOptions) {
+export async function systemNotification(title: string, o: NotificationOptions & { renotify?: boolean }) {
   try {
     const reg = 'serviceWorker' in navigator ? await navigator.serviceWorker.getRegistration() : undefined;
     if (reg) { await reg.showNotification(title, o); return; }
